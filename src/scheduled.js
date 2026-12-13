@@ -8,7 +8,7 @@
 // HTTP status), never a position or a text.
 
 import { toGroup, pollUpdates } from "./bot.js";
-import { checkinTexts, classify, fetchFeed, isTrackingOff, kindOf } from "./feed.js";
+import { checkinTexts, classify, fetchFeed, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { watchPlan } from "./plan.js";
 import { call } from "./telegram.js";
@@ -61,13 +61,32 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
 async function readFeed(state, env, now, fetchImpl) {
   const p = prices(env);
   const month = monthKey(now);
+  const start = monthStart(now);
+  const texts = checkinTexts(env);
   if (state.month !== month) {
-    if (state.month) state.prev = { month: state.month, over: compute(count(state.ids), p).over };
+    if (state.month) {
+      // The old month is read once more in full, so points sent after the
+      // last run before midnight are in its total. Until that read works the
+      // rollover waits.
+      const prevStart = monthStart(start - 1);
+      let old;
+      try {
+        old = await fetchFeed(env, prevStart, fetchImpl, start);
+      } catch (err) {
+        console.log(err.message);
+        state.feedDownSince ??= now;
+        return null;
+      }
+      const ids = {};
+      for (const e of old) if (e.time >= prevStart && e.time < start) ids[e.id] = kindOf(e, texts);
+      const c = count(ids);
+      state.prev = { month: state.month, over: compute(c, p).over };
+      console.log(`feed: ${state.month} closed: track ${c.track}, message ${c.message}, checkin ${c.checkin}`);
+    }
     state.month = month;
     state.ids = {};
     state.fullAt = 0;
   }
-  const start = monthStart(now);
   const full = now - (state.fullAt || 0) >= DAY;
 
   let events;
@@ -80,7 +99,6 @@ async function readFeed(state, env, now, fetchImpl) {
     return null;
   }
 
-  const texts = checkinTexts(env);
   const ids = full ? {} : { ...state.ids };
   const unknown = new Set();
   for (const e of events) {
@@ -158,7 +176,10 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   const fresh = (events || []).filter((e) => e.time > (state.seen || 0));
   const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null && !e.emergency).at(-1);
   const last = fresh.at(-1);
-  const off = Boolean(last && isTrackingOff(last.event));
+  // Tracking is off when the newest event that says anything about tracking
+  // says so; a text sent after it does not count.
+  const off = fresh.map((e) => trackingState(e.event)).filter(Boolean).at(-1) === "off";
+  await flushStops(state, env, fetchImpl);
   let done = true;
 
   if (state.live && newest) {
@@ -177,6 +198,8 @@ export async function updateLive(state, events, env, now, fetchImpl) {
       } else {
         console.log(`live: edit failed (${err.message}); starting a new one`);
         await stopLive(state, env, fetchImpl);
+        // A replacement is silent, also when its send has to be retried.
+        state.restartSince = newest.time;
         done = await startLive(state, newest, env, fetchImpl, true);
       }
     }
@@ -184,7 +207,9 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     // Only a recent track point opens a live location; a lone message has its
     // own pin.
     const tracking = fresh.some((e) => classify(e.event) === "track" && now - e.time < stopAfter(env));
-    if (tracking) done = await startLive(state, newest, env, fetchImpl, false);
+    // A replacement whose send failed is retried silently, while that trip lasts.
+    const silent = now - (state.restartSince || 0) < stopAfter(env);
+    if (tracking) done = (await startLive(state, newest, env, fetchImpl, silent)) && done;
   }
 
   if (state.live && (off || now - state.live.time >= stopAfter(env))) {
@@ -211,6 +236,7 @@ async function startLive(state, point, env, fetchImpl, silent) {
       fetchImpl,
     );
     state.live = { messageId: sent.message_id, time: point.time };
+    state.restartSince = null;
     console.log(silent ? "live: restarted" : "live: started");
     return true;
   } catch (err) {
@@ -219,16 +245,36 @@ async function startLive(state, point, env, fetchImpl, silent) {
   }
 }
 
+const MAX_STOPS = 5;
+
+// A live location leaves the live slot at once (so a new one can start) and
+// waits in `stopping` until Telegram confirms the stop. Live locations never
+// expire on their own, so an id is dropped only when Telegram stopped it or
+// says it cannot be stopped (a 400: already stopped or deleted).
 async function stopLive(state, env, fetchImpl) {
   const id = state.live?.messageId;
   state.live = null;
   if (!id) return;
-  try {
-    await call(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id }, fetchImpl);
-  } catch (err) {
-    // Already stopped or deleted: nothing left to do.
-    console.log(`live: stop failed (${err.message})`);
+  state.stopping = [...(state.stopping || []), id];
+  if (state.stopping.length > MAX_STOPS) {
+    console.log(`live: ${state.stopping.length - MAX_STOPS} unstopped live location(s) given up`);
+    state.stopping = state.stopping.slice(-MAX_STOPS);
   }
+  await flushStops(state, env, fetchImpl);
+}
+
+async function flushStops(state, env, fetchImpl) {
+  if (!state.stopping?.length) return;
+  const left = [];
+  for (const id of state.stopping) {
+    try {
+      await call(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id }, fetchImpl);
+    } catch (err) {
+      console.log(`live: stop failed (${err.message})`);
+      if (err.status !== 400) left.push(id);
+    }
+  }
+  state.stopping = left.length ? left : undefined;
 }
 
 // One pinned message, edited in place: an edit makes no notification.
@@ -242,6 +288,9 @@ export async function updatePinned(state, env, fetchImpl) {
     feedDownSince: state.feedDownSince,
     timeZone: env.TIME_ZONE || "UTC",
   });
+  // A message sent but not pinned (no right, Telegram down) is pinned later,
+  // without sending another one.
+  if (state.pinned?.unpinned) await pin(state, env, fetchImpl);
   if (state.pinned?.text === text) return;
 
   if (state.pinned) {
@@ -294,17 +343,23 @@ export async function updatePinned(state, env, fetchImpl) {
     console.log(`estimate: send failed (${err.message})`);
     return;
   }
-  state.pinned = { messageId: sent.message_id, text };
+  state.pinned = { messageId: sent.message_id, text, unpinned: true };
+  console.log("estimate: sent");
+  await pin(state, env, fetchImpl);
+}
+
+async function pin(state, env, fetchImpl) {
   try {
     await call(
       env,
       "pinChatMessage",
-      { chat_id: chat, message_id: sent.message_id, disable_notification: true },
+      { chat_id: env.TELEGRAM_CHAT_ID, message_id: state.pinned.messageId, disable_notification: true },
       fetchImpl,
     );
-    console.log("estimate: sent and pinned");
+    delete state.pinned.unpinned;
+    console.log("estimate: pinned");
   } catch (err) {
-    // The bot needs the «Pin messages» right in the group.
-    console.log(`estimate: sent, pin failed (${err.message})`);
+    // The bot needs the «Pin messages» right in the group; tried again next run.
+    console.log(`estimate: pin failed (${err.message})`);
   }
 }

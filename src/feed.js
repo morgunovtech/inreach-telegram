@@ -27,13 +27,13 @@ export class FeedError extends Error {
   }
 }
 
-export async function fetchFeed(env, fromMs, fetchImpl = fetch) {
+export async function fetchFeed(env, fromMs, fetchImpl = fetch, toMs = undefined) {
   const headers = { Accept: "application/vnd.google-earth.kml+xml, application/xml" };
   if (env.MAPSHARE_PASSWORD) {
     // Garmin checks the password only; the user name may be anything.
     headers.Authorization = `Basic ${btoa(`inreach:${env.MAPSHARE_PASSWORD}`)}`;
   }
-  const res = await fetchImpl(feedUrl(env.MAPSHARE_NAME, fromMs), { headers });
+  const res = await fetchImpl(feedUrl(env.MAPSHARE_NAME, fromMs, toMs), { headers });
   if (!res.ok) throw new FeedError(res.status);
   return parseKml(await res.text());
 }
@@ -126,4 +126,12 @@ export function kindOf(e, texts) {
 
 export function isTrackingOff(event) {
   return /^tracking turned off/i.test(String(event).trim());
+}
+
+// Whether an event says tracking is on or off; null for events that say
+// nothing about it (a text after «tracking turned off» does not turn it on).
+export function trackingState(event) {
+  if (isTrackingOff(event)) return "off";
+  if (classify(event) === "track" || /^tracking (turned on|interval)/i.test(String(event).trim())) return "on";
+  return null;
 }

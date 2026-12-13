@@ -245,6 +245,112 @@ test("a new month starts from zero and remembers the last one", async () => {
   assert.match(w.feedCalls.at(-1), /d1=2027-01-01T00%3A00z/);
 });
 
+test("a point sent after the last run of the month still counts in that month", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2026, 11, 31, 23, 55), w.impl);
+  // 23:58 arrives after that run; the next run is already in January.
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50)), track("2", Date.UTC(2026, 11, 31, 23, 58))];
+  w.feedCalls.splice(0);
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 0), w.impl);
+  assert.match(w.feedCalls[0], /d1=2026-12-01T00%3A00z&d2=2027-01-01T00%3A00z/);
+  assert.equal(state(kv).prev.over, 0.2);
+  assert.match(logs.join("\n"), /feed: 2026-12 closed: track 2, message 0, checkin 0/);
+});
+
+test("the month waits to roll over until the old month could be read", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2026, 11, 31, 23, 55), w.impl);
+  w.feed = 503;
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 0), w.impl);
+  assert.equal(state(kv).month, "2026-12");
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 5), w.impl);
+  assert.equal(state(kv).month, "2027-01");
+  assert.equal(state(kv).prev.over, 0.1);
+});
+
+test("a text after «tracking turned off» does not keep the live location", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed = [
+    track("1", T0 - 2 * MIN),
+    placemark({ id: "2", when: iso(T0 + 2 * MIN), event: "Tracking turned off from device." }),
+    placemark({ id: "3", when: iso(T0 + 3 * MIN), event: "Text message received.", text: "привал" }),
+  ];
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.ok(w.methods().includes("stopMessageLiveLocation"));
+  assert.equal(state(kv).live, null);
+  assert.match(logs.join("\n"), /live: stopped \(tracking turned off\)/);
+  // Tracking on again: a new point opens a new live location.
+  w.reset();
+  w.feed = [...w.feed, track("4", T0 + 7 * MIN)];
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.equal(w.sent("sendLocation").length, 1);
+});
+
+test("a stop Telegram did not take is retried; the id is kept until it is", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({ stopMessageLiveLocation: [{ status: 502, body: { ok: false, description: "Bad Gateway" } }] });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  await runCron(env, T0 + 60 * MIN, w.impl); // no new point for an hour: stop
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.equal(state(kv).live, null);
+  assert.deepEqual(state(kv).stopping, [100]);
+  w.reset();
+  await runCron(env, T0 + 61 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.equal(w.tg.calls[0].payload.message_id, 100);
+  assert.equal(state(kv).stopping, undefined);
+  w.reset();
+  await runCron(env, T0 + 62 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+});
+
+test("a stop of a message that is gone is not retried", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    stopMessageLiveLocation: [{ status: 400, body: { ok: false, description: "Bad Request: message to edit not found" } }],
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  await runCron(env, T0 + 60 * MIN, w.impl);
+  assert.equal(state(kv).stopping, undefined);
+});
+
+test("a silent replacement whose send failed stays silent when retried", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    editMessageLiveLocation: [{ status: 400, body: { ok: false, description: "Bad Request: message can't be edited" } }],
+    sendLocation: [{ status: 200, body: { ok: true, result: { message_id: 100 } } }, { status: 502, body: { ok: false, description: "Bad Gateway" } }],
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.feed = [...w.feed, track("2", T0 + 3 * MIN)];
+  w.reset();
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.equal(state(kv).live, null);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  const [retry] = w.sent("sendLocation");
+  assert.equal(retry.payload.disable_notification, true);
+  assert.equal(state(kv).restartSince, null);
+});
+
 test("a feed that does not answer is noted once in the estimate, the live location still stops", async () => {
   const kv = fakeKV();
   const env = cronEnv(kv);
@@ -284,12 +390,23 @@ test("a deleted pinned message is sent and pinned again; other edit errors wait"
   assert.equal(state(kv).pinned.messageId, 102);
 });
 
-test("a pin without rights keeps the message and says why in the log", async () => {
-  const w = world({ pinChatMessage: { status: 400, body: { ok: false, description: "Bad Request: not enough rights" } } });
+test("a pin without rights keeps the message, says why, and pins it later without a second message", async () => {
+  const w = world({ pinChatMessage: [{ status: 400, body: { ok: false, description: "Bad Request: not enough rights" } }] });
   const kv = fakeKV();
-  await runCron(cronEnv(kv), T0, w.impl);
+  const env = cronEnv(kv);
+  await runCron(env, T0, w.impl);
   assert.equal(state(kv).pinned.messageId, 100);
-  assert.match(logs.join("\n"), /estimate: sent, pin failed \(telegram pinChatMessage: 400 Bad Request: not enough rights\)/);
+  assert.equal(state(kv).pinned.unpinned, true);
+  assert.match(logs.join("\n"), /estimate: pin failed \(telegram pinChatMessage: 400 Bad Request: not enough rights\)/);
+  w.reset();
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["pinChatMessage"]);
+  assert.equal(w.tg.calls[0].payload.message_id, 100);
+  assert.equal(w.tg.calls[0].payload.disable_notification, true);
+  assert.equal(state(kv).pinned.unpinned, undefined);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
 });
 
 test("the daily recount replaces the counts", async () => {
