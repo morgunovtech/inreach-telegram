@@ -6,7 +6,7 @@
 const API = "https://api.telegram.org";
 // Direction and formatting marks that make text read backwards (U+202A–202E,
 // U+2066–2069, U+200E/F).
-const BIDI = /[‪-‮⁦-⁩‎‏]/g;
+const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F]/g;
 
 export function esc(s) {
   return String(s ?? "")

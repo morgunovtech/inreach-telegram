@@ -38,7 +38,9 @@ if (!t) {
 const res = await fetch(`https://api.telegram.org/bot${t}/getUpdates?allowed_updates=${encodeURIComponent('["message","my_chat_member"]')}`);
 const data = await res.json().catch(() => ({}));
 if (!data.ok) {
-  console.error(`Telegram said ${res.status}: ${data.description || "no answer"}`);
+  // Telegram's text goes to the terminal: one line, printable characters only.
+  const said = String(data.description || "no answer").replace(/[^\x20-\x7E]/g, " ").slice(0, 200);
+  console.error(`Telegram said ${res.status}: ${said}`);
   process.exit(1);
 }
 

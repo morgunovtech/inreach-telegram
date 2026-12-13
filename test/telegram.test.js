@@ -14,7 +14,7 @@ const PARSED = {
 const WHEN = { date: new Date("2026-12-13T09:15:00Z"), timeZone: "Asia/Tashkent" };
 
 test("esc escapes markup and cuts direction marks", () => {
-  assert.equal(esc('a<b>&"c"‮d'), "a&lt;b&gt;&amp;&quot;c&quot;d");
+  assert.equal(esc('a<b>&"c"\u202ed'), "a&lt;b&gt;&amp;&quot;c&quot;d");
 });
 
 test("defang breaks links in foreign text", () => {
@@ -104,7 +104,7 @@ test("the error message never carries the token", async () => {
 });
 
 test("defang sees through direction marks inside a scheme", () => {
-  assert.equal(defang("htt‮ps://evil.example/x"), "hxxps://evil[.]example/x");
+  assert.equal(defang("htt\u202eps://evil.example/x"), "hxxps://evil[.]example/x");
 });
 
 test("a link in the sender's name is defanged too", () => {
