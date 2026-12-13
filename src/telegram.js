@@ -19,7 +19,8 @@ export function esc(s) {
 
 // https://evil.example/x → hxxps://evil[.]example/x
 export function defang(s) {
-  return String(s ?? "").replace(/\b(http)(s?):\/\/([^\s/]+)/gi, (_, h, s2, host) => {
+  // Direction marks go first: inside a scheme they would hide it from the match.
+  return String(s ?? "").replace(BIDI, "").replace(/\b(http)(s?):\/\/([^\s/]+)/gi, (_, h, s2, host) => {
     return `hxxp${s2}://${host.replace(/\./g, "[.]")}`;
   });
 }
@@ -45,7 +46,7 @@ export function mapLinks(lat, lon) {
 
 export function formatMessage(parsed, { date, timeZone }) {
   const out = [];
-  out.push(`<b>inReach${parsed.name ? ` · ${esc(parsed.name)}` : ""}</b>`);
+  out.push(`<b>inReach${parsed.name ? ` · ${esc(defang(parsed.name))}` : ""}</b>`);
   out.push(
     parsed.message
       ? `<blockquote>${esc(defang(parsed.message))}</blockquote>`

@@ -35,7 +35,7 @@ The device's firmware is not modified. SOS, tracking and the Garmin subscription
 Once, in this order. Steps 3 and 4 change Cloudflare and are done by the owner, or by an agent after the owner's explicit «да».
 
 1. **Bot.** In @BotFather: `/newbot`, then put the token in `.dev.vars` (gitignored) as `TELEGRAM_BOT_TOKEN=…`. Leave the bot's privacy mode on: it reads nothing in the group.
-2. **Group.** Create a private group with the people who should get the messages and add the bot. Write any message there, then run `npm run chat-id`. It prints the group's id (`-100…`).
+2. **Group.** Create a private group with the people who should get the messages and add the bot. Send `/start@<bot_username>` there (the bot does not see ordinary messages in privacy mode), then run `npm run chat-id`. It prints the group's id (a negative number).
 3. **Secrets and deploy.**
    ```bash
    npx wrangler secret put TELEGRAM_BOT_TOKEN

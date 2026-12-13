@@ -102,3 +102,16 @@ test("the error message never carries the token", async () => {
   const tg = fakeTelegram({ sendMessage: { status: 403, body: { ok: false, description: "Forbidden" } } });
   await assert.rejects(deliver(PARSED, WHEN, ENV, tg.impl), (err) => !err.message.includes("123:TEST"));
 });
+
+test("defang sees through direction marks inside a scheme", () => {
+  assert.equal(defang("htt‮ps://evil.example/x"), "hxxps://evil[.]example/x");
+});
+
+test("a link in the sender's name is defanged too", () => {
+  const html = formatMessage(
+    { message: "", lat: null, lon: null, replyUrl: null, name: "https://evil.example" },
+    { date: new Date(0), timeZone: "UTC" },
+  );
+  assert.ok(html.includes("hxxps://evil[.]example"));
+  assert.ok(!html.includes("https://evil.example"));
+});

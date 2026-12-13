@@ -85,3 +85,37 @@ test("Windows line endings", () => {
   assert.equal(p.message, "На перевале, всё хорошо");
   assert.equal(p.replyUrl, "https://inreachlink.com/AbC123x");
 });
+
+test("coordinates typed in the message do not move the pin", () => {
+  const body = BODY_EN.replace("На перевале, всё хорошо", "My old waypoint: Lat 1.5 Lon 2.5");
+  const p = parseInreach(body);
+  assert.equal(p.lat, 42.123456);
+  assert.equal(p.lon, 70.654321);
+  assert.equal(p.message, "My old waypoint: Lat 1.5 Lon 2.5");
+});
+
+test("a reply link typed in the message is kept, the footer's one is used", () => {
+  const body = BODY_EN.replace("На перевале, всё хорошо", "Previous message: https://inreachlink.com/Old123");
+  const p = parseInreach(body);
+  assert.equal(p.replyUrl, "https://inreachlink.com/AbC123x");
+  assert.equal(p.message, "Previous message: https://inreachlink.com/Old123");
+});
+
+test("a message that starts like Garmin's boilerplate is kept", () => {
+  const body = BODY_EN.replace("На перевале, всё хорошо", "Do not reply until tomorrow");
+  assert.equal(parseInreach(body).message, "Do not reply until tomorrow");
+  assert.equal(
+    parseInreach("Do not reply until tomorrow\n\nDo not reply directly to this message.\n").message,
+    "Do not reply until tomorrow",
+  );
+});
+
+test("the real 2026 mail: reply link with - and _ in the id", () => {
+  const body =
+    "I'm checking in; everything is okay.\n\nView the location or send a reply to Sam:\nhttps://inreachlink.com/gAb_12-xYz\n\nSam sent this message from: Lat 41.3 Lon 69.3\n\nDo not reply directly to this message.\n";
+  const p = parseInreach(body, "inReach message from Sam");
+  assert.equal(p.message, "I'm checking in; everything is okay.");
+  assert.equal(p.replyUrl, "https://inreachlink.com/gAb_12-xYz");
+  assert.equal(p.lat, 41.3);
+  assert.equal(p.name, "Sam");
+});

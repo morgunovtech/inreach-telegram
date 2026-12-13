@@ -3,7 +3,8 @@
 // can be set without guessing:
 //
 //   1. add the bot to the private group (or press Start in a chat with it);
-//   2. write any message in that group;
+//   2. send /start@<bot_username> in that group (a bot in privacy mode does not
+//      see ordinary messages, and Telegram keeps updates for 24 hours only);
 //   3. TELEGRAM_BOT_TOKEN=… npm run chat-id   (or put the token in .dev.vars)
 //
 // Reads the token from the environment or from .dev.vars (gitignored); prints
@@ -16,10 +17,16 @@ function token() {
     const line = readFileSync(".dev.vars", "utf8")
       .split("\n")
       .find((l) => l.startsWith("TELEGRAM_BOT_TOKEN="));
-    return line ? line.slice("TELEGRAM_BOT_TOKEN=".length).trim().replace(/^"|"$/g, "") : "";
+    return line ? unquote(line.slice("TELEGRAM_BOT_TOKEN=".length).trim()) : "";
   } catch {
     return "";
   }
+}
+
+// dotenv rules, as wrangler reads .dev.vars: 'single' or "double" quotes go.
+function unquote(v) {
+  const q = v[0];
+  return (q === '"' || q === "'") && v.length > 1 && v.endsWith(q) ? v.slice(1, -1) : v;
 }
 
 const t = token();
@@ -41,7 +48,7 @@ for (const u of data.result) {
   if (chat) chats.set(chat.id, chat);
 }
 if (chats.size === 0) {
-  console.log("No chats yet: add the bot to the group and write any message there, then run again.");
+  console.log("No chats yet: send /start@<bot_username> in the group, then run again.");
   process.exit(4);
 }
 for (const c of chats.values()) {

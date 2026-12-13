@@ -15,12 +15,16 @@
 // leans on what does not change — the reply link and the two numbers — and
 // reads the labels in English and Russian only as a first choice.
 
-const LABELED = /(?:Lat|Шир(?:ота)?)\.?:?\s*(-?\d{1,2}(?:\.\d+)?)\s*,?\s*(?:Lon|Long|Долг(?:ота)?)\.?:?\s*(-?\d{1,3}(?:\.\d+)?)/i;
-const BARE_PAIR = /(-?\d{1,2}\.\d{4,})\s*,?\s+(-?\d{1,3}\.\d{4,})/;
+// Garmin's lines always come after the typed text, so every anchor is taken
+// from the end: the last reply link, the last pair of numbers. A link, a pair
+// of coordinates or a "Do not reply…" typed into the message itself stays part
+// of the message and never moves the pin or the reply link.
+const LABELED = /(?:Lat|Шир(?:ота)?)\.?:?\s*(-?\d{1,2}(?:\.\d+)?)\s*,?\s*(?:Lon|Long|Долг(?:ота)?)\.?:?\s*(-?\d{1,3}(?:\.\d+)?)/gi;
+const BARE_PAIR = /(-?\d{1,2}\.\d{4,})\s*,?\s+(-?\d{1,3}\.\d{4,})/g;
 // The reply page Garmin builds for every message: short inreachlink.com links
 // today, explore.garmin.com/textmessage links on older accounts.
 const REPLY_LINK =
-  /https:\/\/(?:inreachlink\.com\/[A-Za-z0-9]+|(?:[a-z]+\.)?explore\.garmin\.com\/textmessage\/txtmsg\?[A-Za-z0-9=&%._-]+)/;
+  /https:\/\/(?:inreachlink\.com\/[A-Za-z0-9_-]+|(?:[a-z]+\.)?explore\.garmin\.com\/textmessage\/txtmsg\?[A-Za-z0-9=&%._-]+)/g;
 const BOILERPLATE = /^(View the location|Do not reply|This message was sent|Посмотреть|Не отвечайте|Это сообщение)/i;
 const SUBJECT_NAME = /(?:inReach message from|from|от)\s+(.+)$/i;
 const TEXT_LIMIT = 2000;
@@ -29,12 +33,23 @@ export function parseInreach(body, subject = "") {
   const text = String(body || "").replace(/\r\n?/g, "\n");
   const lines = text.split("\n");
 
-  const coords = findCoordinates(text);
-  const replyMatch = text.match(REPLY_LINK);
-  const replyUrl = replyMatch ? replyMatch[0] : null;
+  const reply = lastMatch(text, REPLY_LINK);
+  const replyUrl = reply ? reply[0] : null;
+  // Garmin's block starts at the line that introduces the reply link.
+  let metaLine = -1;
+  if (reply) {
+    metaLine = lineOf(lines, reply.index);
+    const prev = lastNonEmpty(lines, metaLine - 1);
+    if (prev >= 0 && lines[prev].trim().endsWith(":")) metaLine = prev;
+  }
+  const metaStart = metaLine >= 0 ? offsetOf(lines, metaLine) : 0;
+  const coords = findCoordinates(text.slice(metaStart));
+  if (coords) coords.index += metaStart;
+  if (metaLine < 0 && coords) metaLine = lineOf(lines, coords.index);
+  if (metaLine < 0) metaLine = boilerplateStart(lines);
 
   return {
-    message: messageText(lines, replyUrl, coords),
+    message: lines.slice(0, metaLine).join("\n").trim().slice(0, TEXT_LIMIT),
     lat: coords ? coords.lat : null,
     lon: coords ? coords.lon : null,
     replyUrl,
@@ -44,7 +59,7 @@ export function parseInreach(body, subject = "") {
 
 export function findCoordinates(text) {
   for (const re of [LABELED, BARE_PAIR]) {
-    const m = String(text || "").match(re);
+    const m = lastMatch(String(text || ""), re);
     if (!m) continue;
     const lat = Number(m[1]);
     const lon = Number(m[2]);
@@ -57,29 +72,41 @@ export function findCoordinates(text) {
   return null;
 }
 
-// The message is what comes before Garmin's own lines: before the line that
-// introduces the reply link, or else before the coordinates, or else before
-// the first known boilerplate line.
-function messageText(lines, replyUrl, coords) {
-  let end = lines.length;
-  const linkLine = replyUrl ? lines.findIndex((l) => l.includes(replyUrl)) : -1;
-  if (linkLine >= 0) {
-    end = linkLine;
-    const prev = lastNonEmpty(lines, linkLine - 1);
-    if (prev >= 0 && lines[prev].trim().endsWith(":")) end = prev;
-  } else if (coords) {
-    let offset = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (offset + lines[i].length >= coords.index) {
-        end = i;
-        break;
-      }
-      offset += lines[i].length + 1;
-    }
+function lastMatch(text, re) {
+  let last = null;
+  for (const m of text.matchAll(re)) last = m;
+  return last;
+}
+
+function lineOf(lines, index) {
+  let offset = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (offset + lines[i].length >= index) return i;
+    offset += lines[i].length + 1;
   }
-  const boiler = lines.findIndex((l) => BOILERPLATE.test(l.trim()));
-  if (boiler >= 0 && boiler < end) end = boiler;
-  return lines.slice(0, end).join("\n").trim().slice(0, TEXT_LIMIT);
+  return lines.length;
+}
+
+function offsetOf(lines, line) {
+  let offset = 0;
+  for (let i = 0; i < line; i++) offset += lines[i].length + 1;
+  return offset;
+}
+
+// With no link and no position, Garmin's tail is the run of its own paragraphs
+// at the very end ("Do not reply…", "This message was sent…"). The first
+// paragraph is always the sender's, even when it starts with "Do not reply".
+function boilerplateStart(lines) {
+  const starts = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() && (i === 0 || !lines[i - 1].trim())) starts.push(i);
+  }
+  let start = lines.length;
+  for (let p = starts.length - 1; p >= 1; p--) {
+    if (!BOILERPLATE.test(lines[starts[p]].trim())) break;
+    start = starts[p];
+  }
+  return start;
 }
 
 function lastNonEmpty(lines, from) {
