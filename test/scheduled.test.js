@@ -27,6 +27,8 @@ function cronEnv(kv = fakeKV()) {
     MAPSHARE_NAME: "TESTMAP",
     MAPSHARE_PASSWORD: "pw",
     LIVE_STOP_AFTER_MIN: "60",
+    CHECKIN_TEXTS: "I'm checking in. Everything is OK.|I'm starting my trip.|I'm ending my trip.",
+    SILENCE_GRACE_MIN: "30",
     PLAN_PRICE: "14.99",
     INCLUDED_MESSAGES: "50",
     EXTRA_MESSAGE_PRICE: "0.50",
@@ -45,10 +47,13 @@ function world(tgResponses = {}) {
       if (typeof w.feed === "number") return new Response("", { status: w.feed });
       return new Response(kml(w.feed), { status: 200 });
     }
+    // The bot's own inbox is tested in bot.test.js; here it is empty.
+    if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
     return tg.impl(url, init);
   };
   w.methods = () => tg.calls.map((c) => c.method);
   w.reset = () => tg.calls.splice(0);
+  w.sent = (method) => tg.calls.filter((c) => c.method === method);
   return w;
 }
 
@@ -348,6 +353,6 @@ test("estimate helpers", () => {
   });
   assert.match(text, /^<b>Март · оценка расходов inReach<\/b>/);
   assert.match(text, /Точки трека: 42 × \$0\.10 = \$4\.20/);
-  assert.match(text, /Сообщения: 12 из 50 · check-in бесплатно: 3/);
+  assert.match(text, /Сообщения: 12 из 50\nCheck-in: 3, бесплатно/);
   assert.match(text, /Сверх тарифа ≈ <b>\$4\.20<\/b> · тариф \$14\.99 · всего ≈ \$19\.19/);
 });

@@ -2,10 +2,13 @@
 
 ## 1.1.0 — 2026-12-13
 
-- Live location: a cron every 5 minutes reads the account's password-protected MapShare KML feed. While tracking is on, the group gets one Telegram live location that moves only when a new point arrives and stops when tracking is turned off or no point came for `LIVE_STOP_AFTER_MIN` (60) minutes. A failed move stops it and starts a new one, silently.
-- Spending estimate: one pinned message, edited in place (no notifications), with the current month's track points × $0.10, text messages against the 50 included ($0.50 each over), check-ins apart (the feed's event types tell them from free text), the total over the plan, the plan price and last month's total. It says plainly that it is an estimate and that Garmin's bill is the truth. Prices are `[vars]` in `wrangler.toml`.
-- State in KV `inreach-telegram-state` (one key: point time, message ids, the month's event ids by kind; no positions, no text), written only when it changes.
+- Live location: a cron reads the account's password-protected MapShare KML feed every 5 minutes. While tracking is on, the group gets one Telegram live location that moves only when a new point arrives and stops when tracking is turned off or no point came for `LIVE_STOP_AFTER_MIN` (180) minutes, enough for a 1–2 hour send interval. A failed move stops it and starts a new one, silently.
+- Spending estimate: one pinned message, edited in place (no notifications), with the current month's track points × $0.10, text messages against the 50 included ($0.50 each over), «Check-in: N, бесплатно» apart, the total over the plan, the plan price and last month's total. Check-ins are told from paid text by Garmin's event type, and by the owner's three check-in texts in `CHECKIN_TEXTS` when the feed calls them text messages. It says plainly that it is an estimate, that weather requests are not in it, and that Garmin's bill is the truth. Prices are `[vars]` in `wrangler.toml`.
+- Silence watch (dead-man's switch): the owner sends the bot a trip plan in a private chat (route, contact interval or a time, return time, what to do); the bot posts it to the group. If no mail, check-in or track point arrives by the expected time plus `SILENCE_GRACE_MIN` (30), the group gets one alert with the last contact, the last position and the plan, and one more when contact returns or when the return time passes without «✅ Вернулся». It does not replace SOS and never reaches Garmin's response center.
+- The bot answers its owner in a private chat (the first `/start`, or `TELEGRAM_OWNER_ID`) with three buttons: 🧭 План, ✅ Вернулся, 📍 Статус. Updates are read with `getUpdates` by the cron, once a minute; no webhook.
+- State in KV `inreach-telegram-state`: one key with the newest point, message ids, the month's event ids by kind, the last contact (time and position) and the plan, plus one key with the newest mail's time and position. Written only when it changes; no message text.
 - Logs carry what happened and Garmin's event type names, never positions or text.
+- README: an owner guide for before a trip (check-ins to the group, emergency contacts, a cheap tracking interval, a test).
 
 ## 1.0.0 — 2026-12-13
 

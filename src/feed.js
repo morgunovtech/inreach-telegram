@@ -72,6 +72,8 @@ export function parseKml(xml) {
       lon: Number.isFinite(lon) ? lon : null,
       fix: !/^false$/i.test(data["Valid GPS Fix"] || ""),
       emergency: /^true$/i.test(data["In Emergency"] || ""),
+      // Kept only to tell a check-in from a typed text; never logged or stored.
+      text: data.Text || "",
     });
   }
   return out.sort((a, b) => a.time - b.time);
@@ -103,6 +105,23 @@ export function classify(event) {
     return "free";
   }
   return "unknown";
+}
+
+const norm = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+
+// The owner's check-in texts, «|»-separated in CHECKIN_TEXTS: a «text message»
+// whose text is one of them is a check-in sent as text (the feed and the mail
+// cannot always tell them apart), so it is free.
+export function checkinTexts(env) {
+  return String(env.CHECKIN_TEXTS || "")
+    .split("|")
+    .map(norm)
+    .filter(Boolean);
+}
+
+export function kindOf(e, texts) {
+  const kind = classify(e.event);
+  return kind === "message" && texts.includes(norm(e.text)) ? "checkin" : kind;
 }
 
 export function isTrackingOff(event) {

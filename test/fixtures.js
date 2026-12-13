@@ -65,6 +65,7 @@ export function fakeTelegram(responses = {}) {
     const r = Array.isArray(queue) ? queue.shift() : queue;
     if (r instanceof Error) throw r;
     if (r) return new Response(JSON.stringify(r.body), { status: r.status });
+    if (method === "getUpdates") return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
     return new Response(JSON.stringify({ ok: true, result: { message_id: nextId++ } }), { status: 200 });
   };
   return { impl, calls };

@@ -62,11 +62,8 @@ export function formatEstimate({ month, counts, p, prev, feedDownSince, timeZone
   lines.push(`<b>${monthName(month)} · оценка расходов inReach</b>`);
   lines.push(`Точки трека: ${counts.track} × ${usd(p.point)} = ${usd(c.points)}`);
   const msgs = `Сообщения: ${counts.message} из ${p.included}`;
-  lines.push(
-    c.overMessages > 0
-      ? `${msgs} · сверх: ${c.overMessages} × ${usd(p.extra)} = ${usd(c.messages)}`
-      : `${msgs} · check-in бесплатно: ${counts.checkin}`,
-  );
+  lines.push(c.overMessages > 0 ? `${msgs} · сверх: ${c.overMessages} × ${usd(p.extra)} = ${usd(c.messages)}` : msgs);
+  lines.push(`Check-in: ${counts.checkin}, бесплатно`);
   lines.push(`Сверх тарифа ≈ <b>${usd(c.over)}</b> · тариф ${usd(p.plan)} · всего ≈ ${usd(c.total)}`);
   if (prev) lines.push(`${monthName(prev.month)}: сверх тарифа ≈ ${usd(prev.over)}`);
   if (feedDownSince) {
@@ -80,7 +77,7 @@ export function formatEstimate({ month, counts, p, prev, feedDownSince, timeZone
     lines.push(`⚠️ MapShare не отвечает с ${since} — цифры могут отставать.`);
   }
   lines.push(
-    "<i>Оценка по ленте MapShare: только то, что отправило устройство, месяц по UTC. Счёт Garmin — истина.</i>",
+    "<i>Оценка по ленте MapShare: только то, что отправило устройство, без запросов погоды, месяц по UTC. Check-in узнаю по типу события или по тексту шаблона. Счёт Garmin — истина.</i>",
   );
   return lines.join("\n");
 }

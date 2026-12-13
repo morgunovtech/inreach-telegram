@@ -93,3 +93,13 @@ test("a refused feed throws with the status only", async () => {
     return true;
   });
 });
+
+test("a text message with one of the owner's check-in texts is a free check-in", async () => {
+  const { checkinTexts, kindOf } = await import("../src/feed.js");
+  const texts = checkinTexts({ CHECKIN_TEXTS: "I'm checking in. Everything is OK.|I'm ending my trip." });
+  const ev = (text) => ({ event: "Text message received.", text });
+  assert.equal(kindOf(ev("i'm  checking in. everything is ok."), texts), "checkin");
+  assert.equal(kindOf(ev("I'm checking in; everything is okay."), texts), "message"); // a quick text
+  assert.equal(kindOf({ event: "Tracking message received.", text: "I'm ending my trip." }, texts), "track");
+  assert.deepEqual(checkinTexts({}), []);
+});

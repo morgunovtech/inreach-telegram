@@ -6,14 +6,14 @@
 // The logs never hold the text of a message or a position: only what happened
 // (delivered, refused and why, Telegram's error).
 //
-// Since 1.1 a cron run (src/scheduled.js) also reads the MapShare feed: a
-// Telegram live location that follows the track, and a pinned estimate of the
-// month's spending.
+// Since 1.1 a cron run (src/scheduled.js) also reads the MapShare feed — a
+// Telegram live location that follows the track, a pinned estimate of the
+// month's spending — and watches the owner's trip plan for silence.
 import PostalMime from "postal-mime";
 
 import { checkGarmin } from "./auth.js";
 import { parseInreach } from "./parse.js";
-import { runCron } from "./scheduled.js";
+import { HEARD_KEY, runCron } from "./scheduled.js";
 import { deliver } from "./telegram.js";
 
 export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
@@ -42,6 +42,15 @@ export default {
     const parsed = parseInreach(body, mail.subject || "");
     const date = mail.date ? new Date(mail.date) : new Date();
     const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC" }, env, fetchImpl);
+    if (env.STATE) {
+      // A sign of life for the trip plan's silence watch. A failure here must
+      // not throw: Garmin would deliver the mail, and the text, again.
+      try {
+        await env.STATE.put(HEARD_KEY, JSON.stringify({ time: date.getTime(), lat: parsed.lat, lon: parsed.lon }));
+      } catch (err) {
+        console.log(`heard: not saved (${err.message})`);
+      }
+    }
     console.log(
       `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}`,
     );

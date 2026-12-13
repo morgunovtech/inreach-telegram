@@ -1,15 +1,22 @@
-// The cron run, every 5 minutes: read the MapShare feed, move the group's live
-// location when a new point came, and keep the pinned spending estimate up to
-// date. State lives in one KV key; it is written only when something changed.
+// The cron run, every minute: read the owner's messages to the bot and watch
+// the trip plan for silence; every 5 minutes also read the MapShare feed, move
+// the group's live location when a new point came, and keep the pinned
+// spending estimate up to date. State lives in one KV key; it is written only
+// when something changed.
 //
-// Logs say what happened (started, moved, stopped, edited, the feed's HTTP
-// status), never a position.
+// Logs say what happened (started, moved, stopped, edited, alerted, the feed's
+// HTTP status), never a position or a text.
 
-import { classify, fetchFeed, isTrackingOff } from "./feed.js";
+import { toGroup, pollUpdates } from "./bot.js";
+import { checkinTexts, classify, fetchFeed, isTrackingOff, kindOf } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
+import { watchPlan } from "./plan.js";
 import { call } from "./telegram.js";
 
 export const STATE_KEY = "state";
+// Written by the mail handler: the time and position of the last mail it
+// delivered. A key of its own, so the two handlers never overwrite each other.
+export const HEARD_KEY = "heard";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 // Each run reads the last 6 hours: a point that reaches the feed late is still
@@ -35,8 +42,24 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   }
   const state = await loadState(env.STATE);
   const before = JSON.stringify(state);
-  const p = prices(env);
 
+  // Every minute: the owner's messages to the bot.
+  await pollUpdates(state, env, now, fetchImpl);
+
+  // Every 5 minutes (and on the first run): the feed, the counts, the estimate.
+  const feedDue = new Date(now).getUTCMinutes() % 5 === 0 || !state.month;
+  const events = feedDue ? await readFeed(state, env, now, fetchImpl) : null;
+
+  mergeContact(state, events, await readHeard(env.STATE));
+  await updateLive(state, events, env, now, fetchImpl);
+  await postWatch(state, env, now, fetchImpl);
+  if (feedDue) await updatePinned(state, env, fetchImpl);
+
+  if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
+}
+
+async function readFeed(state, env, now, fetchImpl) {
+  const p = prices(env);
   const month = monthKey(now);
   if (state.month !== month) {
     if (state.month) state.prev = { month: state.month, over: compute(count(state.ids), p).over };
@@ -47,46 +70,85 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   const start = monthStart(now);
   const full = now - (state.fullAt || 0) >= DAY;
 
-  let events = null;
+  let events;
   try {
     events = await fetchFeed(env, full ? start : Math.max(start, now - WINDOW), fetchImpl);
     state.feedDownSince = null;
   } catch (err) {
     console.log(err.message);
     state.feedDownSince ??= now;
+    return null;
   }
 
-  if (events) {
-    const ids = full ? {} : { ...state.ids };
-    const unknown = new Set();
-    for (const e of events) {
-      if (e.time < start) continue;
-      const kind = classify(e.event);
-      if (kind === "unknown") unknown.add(e.event);
-      ids[e.id] = kind;
-    }
-    state.ids = ids;
-    if (full) {
-      state.fullAt = now;
-      const c = count(ids);
-      console.log(
-        `feed: month recount: track ${c.track}, message ${c.message}, checkin ${c.checkin}, free ${c.free}, unknown ${c.unknown}`,
-      );
-    }
-    // Event names are Garmin's types, not content: safe to log, and the way to
-    // learn a new one.
-    if (unknown.size) console.log(`feed: unknown event types ${JSON.stringify([...unknown])}`);
+  const texts = checkinTexts(env);
+  const ids = full ? {} : { ...state.ids };
+  const unknown = new Set();
+  for (const e of events) {
+    if (e.time < start) continue;
+    const kind = kindOf(e, texts);
+    if (kind === "unknown") unknown.add(e.event);
+    ids[e.id] = kind;
   }
+  state.ids = ids;
+  if (full) {
+    state.fullAt = now;
+    const c = count(ids);
+    console.log(
+      `feed: month recount: track ${c.track}, message ${c.message}, checkin ${c.checkin}, free ${c.free}, unknown ${c.unknown}`,
+    );
+  }
+  // Event names are Garmin's types, not content: safe to log, and the way to
+  // learn a new one.
+  if (unknown.size) console.log(`feed: unknown event types ${JSON.stringify([...unknown])}`);
+  return events;
+}
 
-  await updateLive(state, events, env, now, fetchImpl);
-  await updatePinned(state, env, fetchImpl);
+// The newest sign of life — any feed event, or a mail the Worker delivered —
+// and the newest position. Kept for the silence watch's alert.
+export function mergeContact(state, events, heard) {
+  let c = state.contact ? { ...state.contact } : null;
+  const consider = (time, lat, lon) => {
+    if (!Number.isFinite(time)) return;
+    if (!c) c = { time, lat: null, lon: null, placeTime: null };
+    if (time > c.time) c.time = time;
+    if (lat !== null && lat !== undefined && lon !== null && lon !== undefined && time >= (c.placeTime || 0)) {
+      c.lat = lat;
+      c.lon = lon;
+      c.placeTime = time;
+    }
+  };
+  for (const e of events || []) consider(e.time, e.fix ? e.lat : null, e.fix ? e.lon : null);
+  if (heard) consider(heard.time, heard.lat, heard.lon);
+  if (c) state.contact = c;
+}
 
-  if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
+async function readHeard(kv) {
+  try {
+    const raw = await kv.get(HEARD_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function postWatch(state, env, now, fetchImpl) {
+  const snapshot = JSON.stringify(state.plan ?? null);
+  for (const m of watchPlan(state, env, now)) {
+    try {
+      await toGroup(env, m.text, m.silent, fetchImpl);
+      console.log(m.log);
+    } catch (err) {
+      // Not sent: the watch is put back and tries again next minute.
+      console.log(`${m.log} failed (${err.message})`);
+      state.plan = JSON.parse(snapshot);
+      return;
+    }
+  }
 }
 
 function stopAfter(env) {
   const n = Number.parseFloat(env.LIVE_STOP_AFTER_MIN);
-  return (Number.isFinite(n) && n > 0 ? n : 60) * MINUTE;
+  return (Number.isFinite(n) && n > 0 ? n : 180) * MINUTE;
 }
 
 const notModified = (err) => /not modified/i.test(err.description || "");

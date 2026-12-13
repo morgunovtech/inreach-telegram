@@ -7,14 +7,15 @@ compatibility_date = "2026-11-01"
 # requests.
 workers_dev = false
 
-# Every 5 minutes: tracking points come at most every 10, so a new point shows
-# in the group within 5 minutes of reaching the feed.
+# Every minute: the owner's messages to the bot (read with getUpdates, so the
+# Worker needs no public URL) and the trip plan's silence watch. The MapShare
+# feed is read on every fifth minute.
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 
-# One key, «state»: the newest point's time, the live location's and the
-# pinned estimate's message ids, the month's event ids by kind. No positions,
-# no text.
+# Key «state»: the newest point's time, message ids, the month's event ids by
+# kind, the trip plan, the last contact and position. Key «heard»: the time and
+# position of the last mail. Nothing else of the feed or the messages.
 [[kv_namespaces]]
 binding = "STATE"
 id = "b63dcad4780f46958927e70471d639d3"
@@ -28,9 +29,19 @@ TIME_ZONE = "Asia/Tashkent"
 # The MapShare map the cron reads (share.garmin.com/<name>); its access code
 # is the secret MAPSHARE_PASSWORD.
 MAPSHARE_NAME = "UMJ6QADJQC"
-# The live location stops when no point came for this long. Keep it above
-# twice the device's tracking interval.
-LIVE_STOP_AFTER_MIN = "60"
+# The live location stops when no point came for this long. The cheap setup
+# sends a track point every 60–120 min (README, «Cheap tracking»): this is the
+# longest interval plus an hour for a missed point.
+LIVE_STOP_AFTER_MIN = "180"
+# The owner's three check-in texts (explore.garmin.com → Messages), «|» between
+# them. A «text message» with one of these texts is counted as a free check-in.
+CHECKIN_TEXTS = "I'm checking in. Everything is OK.|I'm starting my trip.|I'm ending my trip."
+# The silence watch waits this long past the due time before it tells the
+# group: a satellite message can take a while.
+SILENCE_GRACE_MIN = "30"
+# Optional: the owner's Telegram user id. Without it, the first /start in a
+# private chat with the bot makes its sender the owner.
+# TELEGRAM_OWNER_ID = ""
 # The plan, for the pinned estimate (inReach Essential, renews on the 1st;
 # garmin.com/en-US/p/837461 and Garmin's mail of 2026-08-01). Check-ins are
 # free and unlimited. Change these when the plan or the prices change.
