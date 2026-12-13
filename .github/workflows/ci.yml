@@ -5,27 +5,36 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  # Private repos on the free plan get no GitHub secret scanning; this job
-  # fills the gap for every project made from the template.
+  check:
+    name: test · worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          cache: npm
+      # wrangler's dependencies (esbuild, workerd) ship their binaries as optional packages:
+      # no install script gets to run code here.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      # Bundles the Worker exactly as `wrangler deploy` would, without uploading.
+      - run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-dist"
+      - run: npm audit --audit-level=high
+
+  # Private repos on the free plan get no GitHub secret scanning; the scan every
+  # morgunovtech repository runs, written once in morgunovtech/ci.
   secrets:
     name: secrets
-    # The action lists the PR's commits through the API; the default token
+    # gitleaks lists the PR's commits through the API; the default token
     # cannot read pull requests.
     permissions:
       contents: read
       pull-requests: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Add the project's own checks here. Ready-made layouts to copy from:
-  #   Python bot (ruff, pytest, pip-audit, docker build) — Tofs_DevOps_bot/.github/workflows/ci.yml
-  #   Static site / Pages Functions — about-me-page/.github/workflows/ci.yml
-  #   Vite + TS app with browser smoke — FoundYou/.github/workflows/ci.yml
-  #   Node + node:test + npm audit — good-pass/.github/workflows/ci.yml
+      - uses: morgunovtech/ci/secrets@acdb4b0827be7849eb4d651dde5e9a596396ff24 # v0.3.0

@@ -1,0 +1,59 @@
+// Cloudflare Email Worker: a message sent from a Garmin inReach to this
+// Worker's address arrives in a Telegram chat with its text, time and a map
+// pin. No phone and no Garmin Messenger app are involved: the device sends the
+// mail over the satellite network, Garmin's servers mail it here.
+//
+// The logs never hold the text of a message or a position: only what happened
+// (delivered, refused and why, Telegram's error).
+import PostalMime from "postal-mime";
+
+import { checkGarmin } from "./auth.js";
+import { parseInreach } from "./parse.js";
+import { deliver } from "./telegram.js";
+
+export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
+
+export default {
+  async email(message, env, ctx, fetchImpl = fetch) {
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
+      // Thrown, not rejected: Garmin keeps the mail and tries again after the
+      // secrets are set.
+      throw new Error("not configured: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is missing");
+    }
+
+    const mail = await PostalMime.parse(message.raw);
+    const verdict = checkGarmin(mail.headers, mail.from?.address, env.ALLOWED_SENDERS || DEFAULT_SENDERS);
+    if (!verdict.ok) {
+      console.log(`refused: ${verdict.reason}`);
+      message.setReject("Only Garmin inReach mail is accepted here");
+      return;
+    }
+
+    const body = mail.text || htmlToText(mail.html || "");
+    const parsed = parseInreach(body, mail.subject || "");
+    const date = mail.date ? new Date(mail.date) : new Date();
+    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC" }, env, fetchImpl);
+    console.log(
+      `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}`,
+    );
+  },
+};
+
+// Garmin sends a text part today; this is the fallback for an HTML-only mail.
+export function htmlToText(html) {
+  return String(html)
+    .replace(/<(style|script)\b[^>]*>[^<]*<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n")
+    .replace(/<a\s[^>]*href="([^"]*)"[^>]*>/gi, " $1 ")
+    .replace(/<[^<>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

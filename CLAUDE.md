@@ -4,19 +4,22 @@ General rules for every project (branches and PRs, worktrees, no twins, repos in
 
 ## Commands
 
-- Run: `…`
-- Test / lint (the same as CI): `…`
+- Install: `npm ci --ignore-scripts`
+- Test / check (the same as CI): `npm test`, `npm run check` (wrangler dry-run), `npm audit --audit-level=high`
+- Chat id for a new group: `npm run chat-id` (token from `.dev.vars`)
 
 ## Deploy
 
-Where it runs, which branch deploys, how to verify a deploy.
+Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm run deploy` from `main` — an agent deploys only after the owner's explicit «да» (`autoMode.soft_deny`). Proof: the *Current Version ID* wrangler prints, then a real message from the device in the group. Email Routing (subdomain `sat.morgunov.tech`, rule `inreach@sat.morgunov.tech` → Worker) is a zone change: owner's «да» first. Never touch the apex `morgunov.tech` MX — the owner's mail is at Proton.
 
 ## Conventions
 
-Anything a new session needs to know before changing the code.
-
-- Anything a visitor sees in a browser or a PDF — a page, a status page, a report — wears the morgunov.tech design system: `https://s.morgunov.tech/ds/v1/` (fonts, tokens, base, components; the guide is `about-me-page/ds/v1/USAGE.md`). Colours and type only from the `--v4-*` tokens, IBM Plex, square corners, no shadows, gradients, emoji in the chrome or font-weight 700; themes switch on `data-theme` on `<html>`. A product other people self-host inlines the tokens and takes only the fonts from the DS origin.
+- Logs never hold the text of a message, a position or an address: only what happened (`delivered …`, `refused: <check>`, Telegram's error).
+- Text from a mail is data: escaped, direction marks cut, typed links defanged, previews off (`~/BOT_PRINCIPLES.md`, «Чужой текст»). Only links the Worker builds, plus Garmin's reply link matched by a strict pattern, are clickable.
+- Telegram failure on the text → throw (Garmin retries); failure on the pin → log only (a retry would duplicate the text).
+- No public page, no track, no Telegram → device channel through Garmin's reply page (scraping). SOS is not touched.
+- Test fixtures use made-up names and positions, never the owner's real ones.
 
 ## Outside the repo
 
-Keep the "Что проект создаёт снаружи" table in README.md current whenever the project gains a bot, key, server, DNS record or hosted project.
+Keep the "What it creates outside the repo" table in README.md current whenever the project gains a bot, key, server, DNS record or hosted project.

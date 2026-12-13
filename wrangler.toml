@@ -1,0 +1,27 @@
+name = "inreach-telegram"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# An Email Worker only: mail to inreach@sat.morgunov.tech reaches it through
+# an Email Routing rule (README, «Setup»). It answers no HTTP requests.
+workers_dev = false
+
+[vars]
+# Who may write: the header From of Garmin's message mail. Mail from anyone
+# else, or not signed by Garmin's domain, is refused.
+ALLOWED_SENDERS = "no.reply.inreach@garmin.com"
+# The time zone the chat sees times in.
+TIME_ZONE = "Asia/Tashkent"
+
+# Secrets, set with `npx wrangler secret put <NAME>`, never in this file:
+#   TELEGRAM_BOT_TOKEN — the bot's token from @BotFather
+#   TELEGRAM_CHAT_ID   — the private group (or chat) the messages go to
+
+# Workers Logs keep what the Worker prints: delivered or refused and why,
+# never the text or the position. Invocation logs — a line per mail with its
+# addresses — stay off.
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false

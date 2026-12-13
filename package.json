@@ -1,0 +1,20 @@
+{
+  "name": "inreach-telegram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Garmin inReach messages and positions in a Telegram chat, without the Messenger app (Cloudflare Email Worker)",
+  "scripts": {
+    "test": "node --test test/",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info test/",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "wrangler deploy",
+    "chat-id": "node scripts/chat-id.mjs"
+  },
+  "dependencies": {
+    "postal-mime": "4.2.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

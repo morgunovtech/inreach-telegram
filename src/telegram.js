@@ -1,0 +1,152 @@
+// The chat gets one message — the text, when it was sent, the coordinates and
+// links to maps — and a map pin under it. Rules from ~/BOT_PRINCIPLES.md: text
+// from a mail is data (escaped, direction marks cut, links defanged, no link
+// previews); only links the Worker builds itself are clickable.
+
+const API = "https://api.telegram.org";
+// Direction and formatting marks that make text read backwards (U+202A–202E,
+// U+2066–2069, U+200E/F).
+const BIDI = /[‪-‮⁦-⁩‎‏]/g;
+
+export function esc(s) {
+  return String(s ?? "")
+    .replace(BIDI, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// https://evil.example/x → hxxps://evil[.]example/x
+export function defang(s) {
+  return String(s ?? "").replace(/\b(http)(s?):\/\/([^\s/]+)/gi, (_, h, s2, host) => {
+    return `hxxp${s2}://${host.replace(/\./g, "[.]")}`;
+  });
+}
+
+export function formatTime(date, timeZone) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const opts = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  try {
+    return new Intl.DateTimeFormat("ru-RU", { ...opts, timeZone }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat("ru-RU", { ...opts, timeZone: "UTC" }).format(d) + " UTC";
+  }
+}
+
+export function mapLinks(lat, lon) {
+  const ll = `${lat},${lon}`;
+  return [
+    ["Google Maps", `https://www.google.com/maps/search/?api=1&query=${ll}`],
+    ["Яндекс Карты", `https://yandex.ru/maps/?pt=${lon},${lat}&z=14&l=map`],
+    ["OSM", `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`],
+  ];
+}
+
+export function formatMessage(parsed, { date, timeZone }) {
+  const out = [];
+  out.push(`<b>inReach${parsed.name ? ` · ${esc(parsed.name)}` : ""}</b>`);
+  out.push(
+    parsed.message
+      ? `<blockquote>${esc(defang(parsed.message))}</blockquote>`
+      : "<i>Без текста — только место.</i>",
+  );
+  out.push(`Отправлено ${esc(formatTime(date, timeZone))}`);
+  if (parsed.lat !== null && parsed.lon !== null) {
+    const lat = parsed.lat.toFixed(5);
+    const lon = parsed.lon.toFixed(5);
+    out.push(`<code>${lat}, ${lon}</code>`);
+    out.push(
+      mapLinks(lat, lon)
+        .map(([name, url]) => `<a href="${esc(url)}">${name}</a>`)
+        .join(" · "),
+    );
+  } else {
+    out.push("Координат в письме нет: устройство ещё не поймало GPS или место не отправлялось.");
+  }
+  if (parsed.replyUrl) {
+    out.push(`<a href="${esc(parsed.replyUrl)}">Ответить на устройство</a> (страница Garmin)`);
+  }
+  return out.join("\n");
+}
+
+async function call(env, method, payload, fetchImpl) {
+  const res = await fetchImpl(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+  if (!res.ok || !data.ok) {
+    // The description is Telegram's own words ("Bad Request: chat not found"),
+    // never the message: safe for the logs.
+    const err = new Error(`telegram ${method}: ${res.status} ${String(data.description || "").slice(0, 120)}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data.result;
+}
+
+// Sends the message and the pin. A failed text message throws: the handler
+// lets it through, Cloudflare answers Garmin with a temporary 4xx and Garmin
+// delivers the mail again later. A failed pin only logs — throwing then would
+// bring the text twice.
+export async function deliver(parsed, { date, timeZone }, env, fetchImpl = fetch) {
+  const chatId = env.TELEGRAM_CHAT_ID;
+  const html = formatMessage(parsed, { date, timeZone });
+  let sent;
+  try {
+    sent = await call(
+      env,
+      "sendMessage",
+      { chat_id: chatId, text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+      fetchImpl,
+    );
+  } catch (err) {
+    // A 400 is about this message (markup Telegram would not take); plain text
+    // still gets it through. Other errors (429, 5xx, network) go up for a retry.
+    if (err.status !== 400) throw err;
+    console.log(`${err.message}; sending as plain text`);
+    sent = await call(
+      env,
+      "sendMessage",
+      { chat_id: chatId, text: htmlToPlain(html), link_preview_options: { is_disabled: true } },
+      fetchImpl,
+    );
+  }
+
+  if (parsed.lat === null || parsed.lon === null) return { pin: false };
+  try {
+    await call(
+      env,
+      "sendLocation",
+      {
+        chat_id: chatId,
+        latitude: parsed.lat,
+        longitude: parsed.lon,
+        disable_notification: true,
+        reply_parameters: { message_id: sent.message_id, allow_sending_without_reply: true },
+      },
+      fetchImpl,
+    );
+    return { pin: true };
+  } catch (err) {
+    console.log(err.message);
+    return { pin: false };
+  }
+}
+
+function htmlToPlain(html) {
+  return html
+    .replace(/<a href="([^"]*)">([^<]*)<\/a>/g, (_, url, text) => `${text}: ${url.replace(/&amp;/g, "&")}`)
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+}
