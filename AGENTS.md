@@ -6,4 +6,5 @@ Rules for coding agents working in this repository (Codex reads this file; Claud
 - No twins: when rewriting or porting code, delete the old version in the same PR.
 - Never commit secrets (`.env`, credential files). A secret that reached git history is revoked first; rewriting history comes second.
 - When the project gains a bot, API key, server, DNS record or hosted project, add it to the "What it creates outside the repo" table in README.md.
-- Logs never hold message text, positions or addresses. SOS is not touched; no public page or track.
+- Logs never hold message text, positions or addresses. SOS is not touched; no public page: MapShare stays behind its access code and the live location goes only to the private group.
+- The silence watch is not SOS: it only posts to the private group and must say so; it never contacts Garmin's response center.

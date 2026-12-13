@@ -1,0 +1,475 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+
+import worker from "../src/index.js";
+import { formatEstimate, monthKey, monthStart, prices } from "../src/estimate.js";
+import { STATE_KEY, runCron } from "../src/scheduled.js";
+import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+
+let logs;
+const realLog = console.log;
+beforeEach(() => {
+  logs = [];
+  console.log = (...a) => logs.push(a.join(" "));
+});
+afterEach(() => {
+  console.log = realLog;
+});
+
+const T0 = Date.UTC(2026, 11, 13, 10, 0);
+const MIN = 60_000;
+const iso = (ms) => new Date(ms).toISOString();
+
+function cronEnv(kv = fakeKV()) {
+  return {
+    ...ENV,
+    STATE: kv,
+    MAPSHARE_NAME: "TESTMAP",
+    MAPSHARE_PASSWORD: "pw",
+    LIVE_STOP_AFTER_MIN: "60",
+    CHECKIN_TEXTS: "I'm checking in. Everything is OK.|I'm starting my trip.|I'm ending my trip.",
+    SILENCE_GRACE_MIN: "30",
+    PLAN_PRICE: "14.99",
+    INCLUDED_MESSAGES: "50",
+    EXTRA_MESSAGE_PRICE: "0.50",
+    TRACK_POINT_PRICE: "0.10",
+  };
+}
+
+// Routes Garmin's feed to `feed` (placemarks, or a status number) and
+// everything else to the fake Telegram.
+function world(tgResponses = {}) {
+  const tg = fakeTelegram(tgResponses);
+  const w = { tg, feed: [], feedCalls: [] };
+  w.impl = async (url, init) => {
+    if (url.startsWith("https://share.garmin.com/")) {
+      w.feedCalls.push(url);
+      if (typeof w.feed === "number") return new Response("", { status: w.feed });
+      return new Response(kml(w.feed), { status: 200 });
+    }
+    // The bot's own inbox is tested in bot.test.js; here it is empty.
+    if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
+    return tg.impl(url, init);
+  };
+  w.methods = () => tg.calls.map((c) => c.method);
+  w.reset = () => tg.calls.splice(0);
+  w.sent = (method) => tg.calls.filter((c) => c.method === method);
+  return w;
+}
+
+const track = (id, ms, extra = {}) => placemark({ id, when: iso(ms), event: "Tracking message received.", ...extra });
+const state = (kv) => JSON.parse(kv.store.get(STATE_KEY));
+
+test("the first tracking point opens one live location and the estimate is pinned", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+
+  assert.deepEqual(w.methods(), ["sendLocation", "sendMessage", "pinChatMessage"]);
+  const loc = w.tg.calls[0].payload;
+  assert.equal(loc.live_period, 0x7fffffff);
+  assert.equal(loc.latitude, 41.5);
+  assert.equal(loc.disable_notification, false);
+  const est = w.tg.calls[1].payload;
+  assert.equal(est.disable_notification, true);
+  assert.match(est.text, /Декабрь · оценка/);
+  assert.match(est.text, /Точки трека: 1 × \$0\.10 = \$0\.10/);
+  assert.match(est.text, /Счёт Garmin — истина/);
+  assert.equal(w.tg.calls[2].payload.disable_notification, true);
+
+  const s = state(kv);
+  assert.equal(s.live.messageId, 100);
+  assert.equal(s.pinned.messageId, 101);
+  assert.match(w.feedCalls[0], /d1=2026-12-01T00%3A00z/); // first run: the whole month
+});
+
+test("a new point moves the live location; no new point changes nothing", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+
+  // Same feed five minutes later: no Telegram call, no KV write.
+  const puts = kv.puts;
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+  assert.equal(kv.puts, puts);
+
+  w.feed = [track("1", T0 - 2 * MIN), track("2", T0 + 8 * MIN, { lat: "41.6" })];
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageLiveLocation", "editMessageText"]);
+  assert.equal(w.tg.calls[0].payload.message_id, 100);
+  assert.equal(w.tg.calls[0].payload.latitude, 41.6);
+  assert.equal(w.tg.calls[1].payload.message_id, 101);
+  assert.match(w.tg.calls[1].payload.text, /Точки трека: 2 /);
+  assert.match(w.feedCalls.at(-1), /d1=2026-12-13T04%3A10z/); // later runs: the last 6 hours
+});
+
+test("the live location stops when no point came for LIVE_STOP_AFTER_MIN", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+
+  await runCron(env, T0 + 57 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+  await runCron(env, T0 + 58 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.equal(state(kv).live, null);
+  assert.match(logs.join("\n"), /live: stopped \(no new point\)/);
+
+  // The old point does not open it again.
+  w.reset();
+  await runCron(env, T0 + 63 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+});
+
+test("tracking turned off on the device stops the live location at once", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+
+  w.feed.push(placemark({ id: "2", when: iso(T0 + 3 * MIN), event: "Tracking turned off from device." }));
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageLiveLocation", "stopMessageLiveLocation"]);
+  assert.match(logs.join("\n"), /live: stopped \(tracking turned off\)/);
+});
+
+test("a failed edit starts a new live location, silently", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    editMessageLiveLocation: { status: 400, body: { ok: false, description: "Bad Request: message to edit not found" } },
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+
+  w.feed.push(track("2", T0 + 8 * MIN));
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods().slice(0, 3), ["editMessageLiveLocation", "stopMessageLiveLocation", "sendLocation"]);
+  assert.equal(w.tg.calls[2].payload.disable_notification, true);
+  assert.equal(state(kv).live.messageId, 104); // the fake numbers every ok answer
+  assert.match(logs.join("\n"), /live: restarted/);
+});
+
+test("«message is not modified» counts as moved", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    editMessageLiveLocation: { status: 400, body: { ok: false, description: "Bad Request: message is not modified" } },
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed.push(track("2", T0 + 8 * MIN));
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageLiveLocation", "editMessageText"]);
+  assert.equal(state(kv).live.time, T0 + 8 * MIN);
+});
+
+test("a send that fails is tried again on the next run", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({ sendLocation: [{ status: 502, body: { ok: false, description: "Bad Gateway" } }] });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  assert.equal(state(kv).live, undefined);
+  w.reset();
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["sendLocation"]);
+  assert.equal(state(kv).live.messageId, 102);
+});
+
+test("a message alone does not open a live location; an old point neither", async () => {
+  const w = world();
+  w.feed = [
+    track("1", T0 - 3 * 60 * MIN),
+    placemark({ id: "2", when: iso(T0 - MIN), event: "Text message received." }),
+  ];
+  await runCron(cronEnv(), T0, w.impl);
+  assert.deepEqual(w.methods(), ["sendMessage", "pinChatMessage"]);
+});
+
+test("a point without a GPS fix does not move the live location", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed.push(track("2", T0 + 8 * MIN, { fix: "False" }));
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageText"]); // counted, not shown
+});
+
+test("the estimate counts messages against the included ones, check-ins apart", async () => {
+  const w = world();
+  w.feed = [];
+  for (let i = 0; i < 52; i++) {
+    w.feed.push(placemark({ id: `m${i}`, when: iso(T0 - (i + 100) * MIN), event: "Text message received." }));
+  }
+  w.feed.push(placemark({ id: "c1", when: iso(T0 - 10 * MIN), event: "Text quick message received" }));
+  for (let i = 0; i < 3; i++) w.feed.push(track(`t${i}`, T0 - (i + 300) * MIN));
+  await runCron(cronEnv(), T0, w.impl);
+  const text = w.tg.calls.find((c) => c.method === "sendMessage").payload.text;
+  assert.match(text, /Сообщения: 52 из 50 · сверх: 2 × \$0\.50 = \$1\.00/);
+  assert.match(text, /Сверх тарифа ≈ <b>\$1\.30<\/b> · тариф \$14\.99 · всего ≈ \$16\.29/);
+});
+
+test("a new month starts from zero and remembers the last one", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 20, 0)), track("2", Date.UTC(2026, 11, 31, 21, 0))];
+  await runCron(env, Date.UTC(2026, 11, 31, 23, 0), w.impl);
+  w.reset();
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 5), w.impl);
+  const s = state(kv);
+  assert.equal(s.month, "2027-01");
+  assert.deepEqual(s.ids, {});
+  assert.deepEqual(w.methods(), ["editMessageText"]);
+  const text = w.tg.calls[0].payload.text;
+  assert.match(text, /Январь · оценка/);
+  assert.match(text, /Точки трека: 0 /);
+  assert.match(text, /Декабрь: сверх тарифа ≈ \$0\.20/);
+  assert.match(w.feedCalls.at(-1), /d1=2027-01-01T00%3A00z/);
+});
+
+test("a point sent after the last run of the month still counts in that month", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2026, 11, 31, 23, 55), w.impl);
+  // 23:58 arrives after that run; the next run is already in January.
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50)), track("2", Date.UTC(2026, 11, 31, 23, 58))];
+  w.feedCalls.splice(0);
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 0), w.impl);
+  assert.match(w.feedCalls[0], /d1=2026-12-01T00%3A00z&d2=2027-01-01T00%3A00z/);
+  assert.equal(state(kv).prev.over, 0.2);
+  assert.match(logs.join("\n"), /feed: 2026-12 closed: track 2, message 0, checkin 0/);
+});
+
+test("the month waits to roll over until the old month could be read", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2026, 11, 31, 23, 55), w.impl);
+  w.feed = 503;
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 0), w.impl);
+  assert.equal(state(kv).month, "2026-12");
+  w.feed = [track("1", Date.UTC(2026, 11, 31, 23, 50))];
+  await runCron(env, Date.UTC(2027, 0, 1, 0, 5), w.impl);
+  assert.equal(state(kv).month, "2027-01");
+  assert.equal(state(kv).prev.over, 0.1);
+});
+
+test("a text after «tracking turned off» does not keep the live location", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed = [
+    track("1", T0 - 2 * MIN),
+    placemark({ id: "2", when: iso(T0 + 2 * MIN), event: "Tracking turned off from device." }),
+    placemark({ id: "3", when: iso(T0 + 3 * MIN), event: "Text message received.", text: "привал" }),
+  ];
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.ok(w.methods().includes("stopMessageLiveLocation"));
+  assert.equal(state(kv).live, null);
+  assert.match(logs.join("\n"), /live: stopped \(tracking turned off\)/);
+  // Tracking on again: a new point opens a new live location.
+  w.reset();
+  w.feed = [...w.feed, track("4", T0 + 7 * MIN)];
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.equal(w.sent("sendLocation").length, 1);
+});
+
+test("a stop Telegram did not take is retried; the id is kept until it is", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({ stopMessageLiveLocation: [{ status: 502, body: { ok: false, description: "Bad Gateway" } }] });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  await runCron(env, T0 + 60 * MIN, w.impl); // no new point for an hour: stop
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.equal(state(kv).live, null);
+  assert.deepEqual(state(kv).stopping, [100]);
+  w.reset();
+  await runCron(env, T0 + 61 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.equal(w.tg.calls[0].payload.message_id, 100);
+  assert.equal(state(kv).stopping, undefined);
+  w.reset();
+  await runCron(env, T0 + 62 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+});
+
+test("a stop of a message that is gone is not retried", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    stopMessageLiveLocation: [{ status: 400, body: { ok: false, description: "Bad Request: message to edit not found" } }],
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  await runCron(env, T0 + 60 * MIN, w.impl);
+  assert.equal(state(kv).stopping, undefined);
+});
+
+test("a silent replacement whose send failed stays silent when retried", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    editMessageLiveLocation: [{ status: 400, body: { ok: false, description: "Bad Request: message can't be edited" } }],
+    sendLocation: [{ status: 200, body: { ok: true, result: { message_id: 100 } } }, { status: 502, body: { ok: false, description: "Bad Gateway" } }],
+  });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.feed = [...w.feed, track("2", T0 + 3 * MIN)];
+  w.reset();
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.equal(state(kv).live, null);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  const [retry] = w.sent("sendLocation");
+  assert.equal(retry.payload.disable_notification, true);
+  assert.equal(state(kv).restartSince, null);
+});
+
+test("a feed that does not answer is noted once in the estimate, the live location still stops", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed = 503;
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageText"]);
+  assert.match(w.tg.calls[0].payload.text, /⚠️ MapShare не отвечает с 13 дек\.?,? 15:05/);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []); // same text: no edit
+  await runCron(env, T0 + 60 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.match(logs.join("\n"), /feed: HTTP 503/);
+});
+
+test("a deleted pinned message is sent and pinned again; other edit errors wait", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world({
+    editMessageText: [
+      { status: 429, body: { ok: false, description: "Too Many Requests: retry after 5" } },
+      { status: 400, body: { ok: false, description: "Bad Request: message to edit not found" } },
+    ],
+  });
+  await runCron(env, T0, w.impl);
+  w.reset();
+  w.feed = [track("1", T0 - 70 * MIN)];
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageText"]);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["editMessageText", "sendMessage", "pinChatMessage"]);
+  assert.equal(state(kv).pinned.messageId, 102);
+});
+
+test("a pin without rights keeps the message, says why, and pins it later without a second message", async () => {
+  const w = world({ pinChatMessage: [{ status: 400, body: { ok: false, description: "Bad Request: not enough rights" } }] });
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  await runCron(env, T0, w.impl);
+  assert.equal(state(kv).pinned.messageId, 100);
+  assert.equal(state(kv).pinned.unpinned, true);
+  assert.match(logs.join("\n"), /estimate: pin failed \(telegram pinChatMessage: 400 Bad Request: not enough rights\)/);
+  w.reset();
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["pinChatMessage"]);
+  assert.equal(w.tg.calls[0].payload.message_id, 100);
+  assert.equal(w.tg.calls[0].payload.disable_notification, true);
+  assert.equal(state(kv).pinned.unpinned, undefined);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+});
+
+test("the daily recount replaces the counts", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world();
+  w.feed = [track("1", T0 - 300 * MIN), track("2", T0 - 290 * MIN)];
+  await runCron(env, T0, w.impl);
+  assert.equal(Object.keys(state(kv).ids).length, 2);
+  // Garmin dropped one point; the 6-hour runs keep it, the next day's recount does not.
+  w.feed = [track("2", T0 - 290 * MIN)];
+  await runCron(env, T0 + 60 * MIN, w.impl);
+  assert.equal(Object.keys(state(kv).ids).length, 2);
+  await runCron(env, T0 + 24 * 60 * MIN, w.impl);
+  assert.deepEqual(Object.keys(state(kv).ids), ["2"]);
+  assert.match(logs.join("\n"), /feed: month recount: track 1, message 0, checkin 0, free 0, unknown 0/);
+});
+
+test("unknown event types are logged by name; nothing else of the feed is", async () => {
+  const w = world();
+  w.feed = [placemark({ id: "1", when: iso(T0 - MIN), event: "Brand new thing", text: "секрет" })];
+  await runCron(cronEnv(), T0, w.impl);
+  const all = logs.join("\n");
+  assert.match(all, /unknown event types \["Brand new thing"\]/);
+  assert.doesNotMatch(all, /41\.5|69\.25|секрет|TESTMAP/);
+});
+
+test("without its bindings the cron only logs", async () => {
+  const w = world();
+  await runCron({ ...ENV }, T0, w.impl);
+  assert.deepEqual(w.methods(), []);
+  assert.match(logs.join("\n"), /cron: not configured/);
+});
+
+test("the Worker's scheduled handler runs the cron at the scheduled time", async () => {
+  const kv = fakeKV();
+  const w = world();
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await worker.scheduled({ scheduledTime: T0 }, cronEnv(kv), {}, w.impl);
+  assert.equal(state(kv).live.messageId, 100);
+});
+
+test("broken state in KV starts over instead of failing", async () => {
+  const kv = fakeKV({ [STATE_KEY]: "{not json" });
+  const w = world();
+  await runCron(cronEnv(kv), T0, w.impl);
+  assert.equal(state(kv).month, "2026-12");
+});
+
+test("estimate helpers", () => {
+  assert.equal(monthKey(T0), "2026-12");
+  assert.equal(monthStart(T0), Date.UTC(2026, 11, 1));
+  assert.deepEqual(prices({}), { plan: 0, point: 0, extra: 0, included: 0 });
+  const text = formatEstimate({
+    month: "2026-03",
+    counts: { track: 42, message: 12, checkin: 3, free: 0, unknown: 0 },
+    p: prices(cronEnv()),
+    prev: null,
+    feedDownSince: null,
+    timeZone: "UTC",
+  });
+  assert.match(text, /^<b>Март · оценка расходов inReach<\/b>/);
+  assert.match(text, /Точки трека: 42 × \$0\.10 = \$4\.20/);
+  assert.match(text, /Сообщения: 12 из 50\nCheck-in: 3, бесплатно/);
+  assert.match(text, /Сверх тарифа ≈ <b>\$4\.20<\/b> · тариф \$14\.99 · всего ≈ \$19\.19/);
+});

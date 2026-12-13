@@ -1,9 +1,9 @@
 {
   "name": "inreach-telegram",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Garmin inReach messages and positions in a Telegram chat, without the Messenger app (Cloudflare Email Worker)",
+  "description": "Garmin inReach messages, a live location, a spending estimate and a silence watch in a Telegram chat, without the Messenger app (Cloudflare Worker)",
   "scripts": {
     "test": "node --test test/",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info test/",

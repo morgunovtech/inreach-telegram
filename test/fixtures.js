@@ -65,6 +65,7 @@ export function fakeTelegram(responses = {}) {
     const r = Array.isArray(queue) ? queue.shift() : queue;
     if (r instanceof Error) throw r;
     if (r) return new Response(JSON.stringify(r.body), { status: r.status });
+    if (method === "getUpdates") return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
     return new Response(JSON.stringify({ ok: true, result: { message_id: nextId++ } }), { status: 200 });
   };
   return { impl, calls };
@@ -76,3 +77,57 @@ export const ENV = {
   ALLOWED_SENDERS: "no.reply.inreach@garmin.com",
   TIME_ZONE: "Asia/Tashkent",
 };
+
+// A MapShare KML feed shaped like Garmin's («About inReach KML Feeds»). The
+// positions are made up.
+export function placemark({
+  id = "1",
+  when = "2026-12-13T10:00:00Z",
+  event = "Tracking message received.",
+  lat = "41.5",
+  lon = "69.25",
+  fix = "True",
+  emergency = "False",
+  text = "",
+} = {}) {
+  const data = {
+    Id: id,
+    "Time UTC": "12/13/2026 10:00:00 AM",
+    Name: "Test Hiker",
+    "Map Display Name": "Test Hiker",
+    "Device Type": "inReach Mini 2",
+    Latitude: lat,
+    Longitude: lon,
+    Elevation: "1200.00 m from MSL",
+    Velocity: "3.0 km/h",
+    Course: "90.00 ° True",
+    "Valid GPS Fix": fix,
+    "In Emergency": emergency,
+    Text: text,
+    Event: event,
+  };
+  const ext = Object.entries(data)
+    .map(([k, v]) => `<Data name="${k}"><value>${v}</value></Data>`)
+    .join("");
+  return `<Placemark><name>Test Hiker</name><TimeStamp><when>${when}</when></TimeStamp><ExtendedData>${ext}</ExtendedData><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark>`;
+}
+
+export function kml(placemarks) {
+  return `<?xml version="1.0" encoding="utf-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>KML Export</name><Folder><name>Test Hiker</name>${placemarks.join("")}<Placemark><name>Test Hiker</name><LineString><coordinates>69.25,41.5,0</coordinates></LineString></Placemark></Folder></Document></kml>`;
+}
+
+// A KV namespace in memory.
+export function fakeKV(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    store,
+    puts: 0,
+    async get(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    async put(k, v) {
+      this.puts++;
+      store.set(k, v);
+    },
+  };
+}
