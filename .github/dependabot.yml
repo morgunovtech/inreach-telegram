@@ -1,0 +1,20 @@
+# Monthly PRs for the Actions. Add the project's package ecosystem
+# (pip, npm, docker…) with a weekly grouped schedule, e.g.:
+#
+#   - package-ecosystem: pip
+#     directory: /
+#     schedule:
+#       interval: weekly
+#       day: saturday
+#     groups:
+#       deps:
+#         patterns: ["*"]
+#
+# Auto-merge only where CI covers what a bump can break (see
+# Tofs_DevOps_bot/.github/workflows/dependabot-automerge.yml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

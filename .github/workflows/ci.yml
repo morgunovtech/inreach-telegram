@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Private repos on the free plan get no GitHub secret scanning; this job
+  # fills the gap for every project made from the template.
+  secrets:
+    name: secrets
+    # The action lists the PR's commits through the API; the default token
+    # cannot read pull requests.
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Add the project's own checks here. Ready-made layouts to copy from:
+  #   Python bot (ruff, pytest, pip-audit, docker build) — Tofs_DevOps_bot/.github/workflows/ci.yml
+  #   Static site / Pages Functions — about-me-page/.github/workflows/ci.yml
+  #   Vite + TS app with browser smoke — FoundYou/.github/workflows/ci.yml
+  #   Node + node:test + npm audit — good-pass/.github/workflows/ci.yml
