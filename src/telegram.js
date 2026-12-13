@@ -71,7 +71,7 @@ export function formatMessage(parsed, { date, timeZone }) {
   return out.join("\n");
 }
 
-async function call(env, method, payload, fetchImpl) {
+export async function call(env, method, payload, fetchImpl = fetch) {
   const res = await fetchImpl(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -88,6 +88,7 @@ async function call(env, method, payload, fetchImpl) {
     // never the message: safe for the logs.
     const err = new Error(`telegram ${method}: ${res.status} ${String(data.description || "").slice(0, 120)}`);
     err.status = res.status;
+    err.description = String(data.description || "");
     throw err;
   }
   return data.result;

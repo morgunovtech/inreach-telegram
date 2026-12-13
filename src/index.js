@@ -5,15 +5,24 @@
 //
 // The logs never hold the text of a message or a position: only what happened
 // (delivered, refused and why, Telegram's error).
+//
+// Since 1.1 a cron run (src/scheduled.js) also reads the MapShare feed: a
+// Telegram live location that follows the track, and a pinned estimate of the
+// month's spending.
 import PostalMime from "postal-mime";
 
 import { checkGarmin } from "./auth.js";
 import { parseInreach } from "./parse.js";
+import { runCron } from "./scheduled.js";
 import { deliver } from "./telegram.js";
 
 export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
 
 export default {
+  async scheduled(controller, env, ctx, fetchImpl = fetch) {
+    await runCron(env, controller?.scheduledTime || Date.now(), fetchImpl);
+  },
+
   async email(message, env, ctx, fetchImpl = fetch) {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
       // Thrown, not rejected: Garmin keeps the mail and tries again after the

@@ -10,14 +10,16 @@ General rules for every project (branches and PRs, worktrees, no twins, repos in
 
 ## Deploy
 
-Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm run deploy` from `main` — an agent deploys only after the owner's explicit «да» (`autoMode.soft_deny`). Proof: the *Current Version ID* wrangler prints, then a real message from the device in the group. Email Routing (subdomain `sat.morgunov.tech`, rule `inreach@sat.morgunov.tech` → Worker) is a zone change: owner's «да» first. Never touch the apex `morgunov.tech` MX — the owner's mail is at Proton.
+Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm run deploy` from `main` — an agent deploys only after the owner's explicit «да» (`autoMode.soft_deny`). Proof: the *Current Version ID* wrangler prints, then a real message from the device in the group and, with tracking on, the live location moving there. Email Routing (subdomain `sat.morgunov.tech`, rule `inreach@sat.morgunov.tech` → Worker) is a zone change: owner's «да» first. Never touch the apex `morgunov.tech` MX — the owner's mail is at Proton.
 
 ## Conventions
 
 - Logs never hold the text of a message, a position or an address: only what happened (`delivered …`, `refused: <check>`, Telegram's error).
 - Text from a mail is data: escaped, direction marks cut, typed links defanged, previews off (`~/BOT_PRINCIPLES.md`, «Чужой текст»). Only links the Worker builds, plus Garmin's reply link matched by a strict pattern, are clickable.
 - Telegram failure on the text → throw (Garmin retries); failure on the pin → log only (a retry would duplicate the text).
-- No public page, no track, no Telegram → device channel through Garmin's reply page (scraping). SOS is not touched.
+- No public page: MapShare stays behind its access code, viewers cannot message or locate. The live location goes only to the private group. No Telegram → device channel through Garmin's reply page (scraping); MapShare is read only through its documented KML feed, never by scraping explore.garmin.com. SOS is not touched.
+- The cron writes KV only when the state changed (the free plan allows 1000 writes a day); KV holds no positions and no text.
+- Plan prices live in `wrangler.toml` `[vars]`, never in code. The estimate always says that Garmin's bill is the truth.
 - Test fixtures use made-up names and positions, never the owner's real ones.
 
 ## Outside the repo

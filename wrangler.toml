@@ -2,9 +2,22 @@ name = "inreach-telegram"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
-# An Email Worker only: mail to inreach@sat.morgunov.tech reaches it through
-# an Email Routing rule (README, «Setup»). It answers no HTTP requests.
+# Mail to inreach@sat.morgunov.tech reaches it through an Email Routing rule
+# (README, «Setup»); a cron reads the MapShare feed. It answers no HTTP
+# requests.
 workers_dev = false
+
+# Every 5 minutes: tracking points come at most every 10, so a new point shows
+# in the group within 5 minutes of reaching the feed.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# One key, «state»: the newest point's time, the live location's and the
+# pinned estimate's message ids, the month's event ids by kind. No positions,
+# no text.
+[[kv_namespaces]]
+binding = "STATE"
+id = "b63dcad4780f46958927e70471d639d3"
 
 [vars]
 # Who may write: the header From of Garmin's message mail. Mail from anyone
@@ -12,10 +25,24 @@ workers_dev = false
 ALLOWED_SENDERS = "no.reply.inreach@garmin.com"
 # The time zone the chat sees times in.
 TIME_ZONE = "Asia/Tashkent"
+# The MapShare map the cron reads (share.garmin.com/<name>); its access code
+# is the secret MAPSHARE_PASSWORD.
+MAPSHARE_NAME = "UMJ6QADJQC"
+# The live location stops when no point came for this long. Keep it above
+# twice the device's tracking interval.
+LIVE_STOP_AFTER_MIN = "60"
+# The plan, for the pinned estimate (inReach Essential, renews on the 1st;
+# garmin.com/en-US/p/837461 and Garmin's mail of 2026-08-01). Check-ins are
+# free and unlimited. Change these when the plan or the prices change.
+PLAN_PRICE = "14.99"
+INCLUDED_MESSAGES = "50"
+EXTRA_MESSAGE_PRICE = "0.50"
+TRACK_POINT_PRICE = "0.10"
 
 # Secrets, set with `npx wrangler secret put <NAME>`, never in this file:
 #   TELEGRAM_BOT_TOKEN — the bot's token from @BotFather
 #   TELEGRAM_CHAT_ID   — the private group (or chat) the messages go to
+#   MAPSHARE_PASSWORD  — the MapShare map's access code
 
 # Workers Logs keep what the Worker prints: delivered or refused and why,
 # never the text or the position. Invocation logs — a line per mail with its
