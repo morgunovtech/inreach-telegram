@@ -13,7 +13,8 @@ import PostalMime from "postal-mime";
 
 import { checkGarmin } from "./auth.js";
 import { parseInreach } from "./parse.js";
-import { HEARD_KEY, runCron } from "./scheduled.js";
+import { checkinTexts, isCheckinText } from "./feed.js";
+import { HEARD_KEY, mailKey, runCron } from "./scheduled.js";
 import { deliver } from "./telegram.js";
 
 export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
@@ -42,20 +43,32 @@ export default {
     const parsed = parseInreach(body, mail.subject || "");
     const date = mail.date ? new Date(mail.date) : new Date();
     const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC" }, env, fetchImpl);
-    if (env.STATE) {
-      // A sign of life for the trip plan's silence watch. A failure here must
-      // not throw: Garmin would deliver the mail, and the text, again.
-      try {
-        await env.STATE.put(HEARD_KEY, JSON.stringify({ time: date.getTime(), lat: parsed.lat, lon: parsed.lon }));
-      } catch (err) {
-        console.log(`heard: not saved (${err.message})`);
-      }
-    }
+    if (env.STATE) await recordMail(env, date, parsed);
     console.log(
       `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}`,
     );
   },
 };
+
+// What the cron needs from a delivered mail: a sign of life for the trip
+// plan's silence watch, and the month's count of messages and check-ins for
+// the estimate (the MapShare feed does not see mail). A failure here must not
+// throw: Garmin would deliver the mail, and the text, again.
+async function recordMail(env, date, parsed) {
+  try {
+    await env.STATE.put(HEARD_KEY, JSON.stringify({ time: date.getTime(), lat: parsed.lat, lon: parsed.lon }));
+  } catch (err) {
+    console.log(`heard: not saved (${err.message})`);
+  }
+  try {
+    const key = mailKey(date.getTime());
+    const counts = JSON.parse((await env.STATE.get(key)) || "null") || { message: 0, checkin: 0 };
+    counts[isCheckinText(parsed.message, checkinTexts(env)) ? "checkin" : "message"] += 1;
+    await env.STATE.put(key, JSON.stringify(counts));
+  } catch (err) {
+    console.log(`mail count: not saved (${err.message})`);
+  }
+}
 
 // Garmin sends a text part today; this is the fallback for an HTML-only mail.
 export function htmlToText(html) {

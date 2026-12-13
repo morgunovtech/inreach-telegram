@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 2026-12-13
+
+- The estimate counts messages and check-ins from the mail that reaches the Worker, and only track points from the MapShare feed. The feed holds only what was sent to MapShare, so on production it showed 0 messages after a real one. A mail is a check-in when its text is one of the three check-in texts. One KV key a month, `mail:YYYY-MM`, holds the two numbers. Mail delivered before 1.1.1 is not in December's count.
+
 ## 1.1.0 — 2026-12-13
 
 - Live location: a cron reads the account's password-protected MapShare KML feed every 5 minutes. While tracking is on, the group gets one Telegram live location that moves only when a new point arrives and stops when tracking is turned off or no point came for `LIVE_STOP_AFTER_MIN` (180) minutes, enough for a 1–2 hour send interval. A failed move stops it and starts a new one, silently.

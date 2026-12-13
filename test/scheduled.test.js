@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import worker from "../src/index.js";
 import { formatEstimate, monthKey, monthStart, prices } from "../src/estimate.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { BODY_EN, ENV, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -212,18 +212,27 @@ test("a point without a GPS fix does not move the live location", async () => {
   assert.deepEqual(w.methods(), ["editMessageText"]); // counted, not shown
 });
 
-test("the estimate counts messages against the included ones, check-ins apart", async () => {
+test("messages and check-ins are counted from the mail, track points from the feed", async () => {
+  const kv = fakeKV({ "mail:2026-12": JSON.stringify({ message: 52, checkin: 4 }) });
   const w = world();
-  w.feed = [];
-  for (let i = 0; i < 52; i++) {
-    w.feed.push(placemark({ id: `m${i}`, when: iso(T0 - (i + 100) * MIN), event: "Text message received." }));
-  }
-  w.feed.push(placemark({ id: "c1", when: iso(T0 - 10 * MIN), event: "Text quick message received" }));
+  // Messages sent to MapShare are in the feed too: they are not counted twice.
+  w.feed = [placemark({ id: "m1", when: iso(T0 - 100 * MIN), event: "Text message received." })];
   for (let i = 0; i < 3; i++) w.feed.push(track(`t${i}`, T0 - (i + 300) * MIN));
-  await runCron(cronEnv(), T0, w.impl);
+  await runCron(cronEnv(kv), T0, w.impl);
   const text = w.tg.calls.find((c) => c.method === "sendMessage").payload.text;
+  assert.match(text, /Точки трека: 3 × \$0\.10 = \$0\.30/);
   assert.match(text, /Сообщения: 52 из 50 · сверх: 2 × \$0\.50 = \$1\.00/);
+  assert.match(text, /Check-in: 4, бесплатно/);
   assert.match(text, /Сверх тарифа ≈ <b>\$1\.30<\/b> · тариф \$14\.99 · всего ≈ \$16\.29/);
+});
+
+test("a mail is counted as a message or, by its text, a check-in", async () => {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const tg = fakeTelegram();
+  await worker.email(emailMessage(rawMail()), env, {}, tg.impl);
+  await worker.email(emailMessage(rawMail({ body: BODY_EN.replace("На перевале, всё хорошо", "I'm checking in. Everything is OK.") })), env, {}, tg.impl);
+  assert.deepEqual(JSON.parse(kv.store.get("mail:2026-12")), { message: 1, checkin: 1 });
 });
 
 test("a new month starts from zero and remembers the last one", async () => {

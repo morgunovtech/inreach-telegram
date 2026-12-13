@@ -14,6 +14,9 @@ import { watchPlan } from "./plan.js";
 import { call } from "./telegram.js";
 
 export const STATE_KEY = "state";
+// Written by the mail handler: the month's messages and check-ins, counted
+// from the mail Garmin sends (the feed sees only what was sent to MapShare).
+export const mailKey = (ms) => `mail:${monthKey(ms)}`;
 // Written by the mail handler: the time and position of the last mail it
 // delivered. A key of its own, so the two handlers never overwrite each other.
 export const HEARD_KEY = "heard";
@@ -79,7 +82,7 @@ async function readFeed(state, env, now, fetchImpl) {
       }
       const ids = {};
       for (const e of old) if (e.time >= prevStart && e.time < start) ids[e.id] = kindOf(e, texts);
-      const c = count(ids);
+      const c = { ...count(ids), ...(await readMail(env.STATE, prevStart)) };
       state.prev = { month: state.month, over: compute(c, p).over };
       console.log(`feed: ${state.month} closed: track ${c.track}, message ${c.message}, checkin ${c.checkin}`);
     }
@@ -138,6 +141,16 @@ export function mergeContact(state, events, heard) {
   for (const e of events || []) consider(e.time, e.fix ? e.lat : null, e.fix ? e.lon : null);
   if (heard) consider(heard.time, heard.lat, heard.lon);
   if (c) state.contact = c;
+}
+
+// Messages and check-ins come from the mail, track points from the feed.
+async function readMail(kv, ms) {
+  try {
+    const m = JSON.parse((await kv.get(mailKey(ms))) || "null");
+    return { message: m?.message || 0, checkin: m?.checkin || 0 };
+  } catch {
+    return { message: 0, checkin: 0 };
+  }
 }
 
 async function readHeard(kv) {
@@ -282,7 +295,7 @@ export async function updatePinned(state, env, fetchImpl) {
   const chat = env.TELEGRAM_CHAT_ID;
   const text = formatEstimate({
     month: state.month,
-    counts: count(state.ids),
+    counts: { ...count(state.ids), ...(await readMail(env.STATE, Date.parse(`${state.month}-01T00:00:00Z`))) },
     p: prices(env),
     prev: state.prev,
     feedDownSince: state.feedDownSince,

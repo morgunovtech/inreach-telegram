@@ -77,7 +77,7 @@ export function formatEstimate({ month, counts, p, prev, feedDownSince, timeZone
     lines.push(`⚠️ MapShare не отвечает с ${since} — цифры могут отставать.`);
   }
   lines.push(
-    "<i>Оценка по ленте MapShare: только то, что отправило устройство, без запросов погоды, месяц по UTC. Check-in узнаю по типу события или по тексту шаблона. Счёт Garmin — истина.</i>",
+    "<i>Оценка: точки — по ленте MapShare, сообщения и check-in — по письмам, дошедшим до бота; без запросов погоды и сообщений другим адресатам, месяц по UTC. Счёт Garmin — истина.</i>",
   );
   return lines.join("\n");
 }
