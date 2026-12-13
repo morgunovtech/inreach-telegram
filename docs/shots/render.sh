@@ -8,7 +8,9 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 docs=$(dirname "$here")
-chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+# CHROME wins; then a Chrome or Chromium on PATH (Linux); then the macOS app.
+chrome=${CHROME:-$(command -v google-chrome || command -v chromium || command -v chromium-browser ||
+  echo "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
