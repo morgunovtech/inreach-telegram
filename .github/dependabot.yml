@@ -1,20 +1,26 @@
-# Monthly PRs for the Actions. Add the project's package ecosystem
-# (pip, npm, docker…) with a weekly grouped schedule, e.g.:
-#
-#   - package-ecosystem: pip
-#     directory: /
-#     schedule:
-#       interval: weekly
-#       day: saturday
-#     groups:
-#       deps:
-#         patterns: ["*"]
-#
-# Auto-merge only where CI covers what a bump can break (see
-# Tofs_DevOps_bot/.github/workflows/dependabot-automerge.yml).
+# Weekly PR with the npm packages (postal-mime in the Worker, wrangler for the
+# build), monthly PR with the Actions. CI tests and bundles each one. No
+# auto-merge: the repo is private on the free plan, main has no required
+# checks, and `gh pr merge --auto` would merge before CI ran. The owner merges,
+# then redeploys by hand (`npm run deploy`) when postal-mime changed.
 version: 2
 updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      deps:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
