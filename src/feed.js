@@ -119,6 +119,12 @@ export function checkinTexts(env) {
     .filter(Boolean);
 }
 
+// A mail's text is a check-in when it is one of the owner's check-in texts
+// (Garmin does not let them be edited).
+export function isCheckinText(text, texts) {
+  return texts.includes(norm(text || ""));
+}
+
 export function kindOf(e, texts) {
   const kind = classify(e.event);
   return kind === "message" && texts.includes(norm(e.text)) ? "checkin" : kind;
