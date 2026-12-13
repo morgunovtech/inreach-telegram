@@ -1,0 +1,22 @@
+name: Bug report
+description: Something the Worker or the bot does wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What the device sent (message, check-in, track point), what reached the group (or didn't), what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: From `npx wrangler tail inreach-telegram`. Remove tokens, chat ids, access codes and positions.
+      render: text
+  - type: input
+    id: where
+    attributes:
+      label: Device and version
+      placeholder: inReach model, plan, the Worker's version (CHANGELOG)

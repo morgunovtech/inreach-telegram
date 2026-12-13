@@ -2,6 +2,10 @@ name = "inreach-telegram"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+# The values below are the author's deployment (domain, time zone, MapShare
+# map, KV namespace, plan prices). On your own copy, replace them with yours:
+# README, «Setup».
+
 # Mail to inreach@sat.morgunov.tech reaches it through an Email Routing rule
 # (README, «Setup»); a cron reads the MapShare feed. It answers no HTTP
 # requests.

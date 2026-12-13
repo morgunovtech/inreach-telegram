@@ -1,0 +1,11 @@
+name: Feature request
+description: Something you'd like the Worker or the bot to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: The Worker reads only Garmin's mail and the documented MapShare feed; it never scrapes Garmin's site and never touches SOS.
+    validations:
+      required: true
