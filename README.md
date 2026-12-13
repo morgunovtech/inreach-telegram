@@ -4,6 +4,8 @@ Messages and positions from a Garmin inReach arrive in a private Telegram group,
 
 **Status:** v1.1.1, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
+<img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
+
 ```
 inReach ──satellite──▶ Garmin ──mail──▶ inreach@sat.example.com
                                          │  Cloudflare Email Routing
@@ -153,6 +155,8 @@ npm audit --audit-level=high
 ```
 
 CI runs the same commands on every PR, plus a gitleaks scan for secrets.
+
+The picture above and the social preview are drawn from `docs/shots/*.html` with made-up data; `sh docs/shots/render.sh` renders them again (needs Chrome and ImageMagick).
 
 ## Deploy
 

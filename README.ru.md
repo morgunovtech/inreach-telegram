@@ -6,6 +6,8 @@
 
 **Статус:** v1.1.1, автор пользуется сам с декабря 2026 · **Лицензия:** [MIT](LICENSE) · **English:** [README.md](README.md)
 
+<img src="docs/telegram-group.png" width="450" alt="Закрытая группа Telegram так, как в неё пишет бот: закреплённая оценка расходов за месяц, живая геопозиция, сообщение с inReach от Test Hiker со временем отправки, координатами, ссылками на карты и ссылкой для ответа Garmin, и метка на карте под ним. Нарисованный макет, данные выдуманные.">
+
 ```
 inReach ──спутник──▶ Garmin ──письмо──▶ inreach@sat.example.com
                                          │  Cloudflare Email Routing
@@ -155,6 +157,8 @@ npm audit --audit-level=high
 ```
 
 CI гоняет те же команды на каждом PR и ещё проверяет секреты gitleaks.
+
+Картинка в начале и превью для соцсетей нарисованы из `docs/shots/*.html` на выдуманных данных; `sh docs/shots/render.sh` рендерит их заново (нужны Chrome и ImageMagick).
 
 ## Деплой
 
