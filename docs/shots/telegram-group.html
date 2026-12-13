@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>inReach → Telegram — the group (mock)</title>
+<!--
+  A mock of the private Telegram group as the Worker posts to it, for the
+  README picture docs/telegram-group.png. Every name, position and number is
+  made up: the fixtures' «Test Hiker», the fixtures' coordinates, prices from
+  wrangler.toml. The texts are what src/telegram.js (formatMessage) and
+  src/estimate.js (formatEstimate) build for that data; keep them in step.
+  The maps are drawn here, no tiles are fetched. Re-render: sh docs/shots/render.sh
+-->
+<style>
+  :root {
+    --blue: #3390ec;
+    --name: #d4701c;
+    --muted: #8a959e;
+    --bubble: #ffffff;
+    --text: #000000;
+    --sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    width: 900px; height: 1180px; overflow: hidden;
+    font: 15px/1.38 var(--sys); color: var(--text);
+    display: flex; flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Header */
+  .top {
+    height: 56px; flex: none; background: #fff; display: flex; align-items: center;
+    padding: 0 16px; gap: 12px; border-bottom: 1px solid #e6e6e6;
+  }
+  .back { color: #707579; font-size: 22px; width: 24px; text-align: center; }
+  .gav {
+    width: 40px; height: 40px; border-radius: 50%; flex: none;
+    background: linear-gradient(#72d5fd, #2a9ef1); color: #fff;
+    display: grid; place-items: center; font-weight: 600; font-size: 16px;
+  }
+  .ttl b { display: block; font-size: 16px; font-weight: 600; }
+  .ttl span { color: var(--muted); font-size: 14px; }
+  .top .icons { margin-left: auto; display: flex; gap: 22px; color: #707579; }
+  /* Pinned bar */
+  .pinbar {
+    height: 50px; flex: none; background: #fff; display: flex; align-items: center;
+    padding: 0 16px; gap: 10px; border-bottom: 1px solid #e6e6e6; box-shadow: 0 1px 2px rgba(0,0,0,.06);
+    position: relative; z-index: 1;
+  }
+  .pinbar .bar { width: 2px; height: 34px; background: var(--blue); border-radius: 1px; }
+  .pinbar b { display: block; color: var(--blue); font-size: 14px; font-weight: 600; line-height: 1.25; }
+  .pinbar span { font-size: 14px; line-height: 1.3; }
+  .pinbar svg { margin-left: auto; }
+  /* Chat */
+  .chat {
+    flex: 1; min-height: 0; overflow: hidden; padding: 10px 90px 12px 24px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
+    background: linear-gradient(160deg, #cfe1a8 0%, #a9d18f 45%, #99c9a3 100%);
+  }
+  .pill {
+    align-self: center; background: rgba(66, 102, 52, .38); color: #fff; font-size: 14px; font-weight: 500;
+    padding: 3px 10px; border-radius: 14px; margin: 8px 0 6px;
+  }
+  .row { display: flex; align-items: flex-end; gap: 8px; }
+  .row .av { width: 34px; height: 34px; flex: none; }
+  .av.on {
+    border-radius: 50%; background: linear-gradient(#ffa85c, #fb6d38); color: #fff;
+    display: grid; place-items: center; font-weight: 600; font-size: 13px;
+  }
+  .b {
+    background: var(--bubble); border-radius: 14px; padding: 6px 10px 7px 11px; max-width: 560px;
+    box-shadow: 0 1px 1px rgba(0,0,0,.12); position: relative;
+  }
+  .row.last .b { border-bottom-left-radius: 4px; }
+  .from { color: var(--name); font-weight: 600; font-size: 14px; margin-bottom: 1px; }
+  .b .txt { white-space: pre-wrap; }
+  .b .txt::after { content: ""; display: block; clear: both; }
+  .b a { color: var(--blue); text-decoration: none; }
+  .b blockquote {
+    margin: 2px 0 3px; white-space: normal; padding: 2px 8px 3px 10px; border-left: 3px solid var(--blue); border-radius: 4px;
+    background: rgba(51, 144, 236, .1);
+  }
+  .b code { font: 14px/1.3 ui-monospace, "SF Mono", Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 3px; border-radius: 4px; }
+  .meta { float: right; margin: 8px -2px -4px 12px; color: var(--muted); font-size: 12.5px; line-height: 1; }
+  .reply {
+    border-left: 3px solid var(--name); background: rgba(212, 112, 28, .1); border-radius: 5px;
+    padding: 3px 8px; margin: 2px 0 6px; font-size: 14px; line-height: 1.3;
+  }
+  .reply b { color: var(--name); font-weight: 600; display: block; }
+  .svc {
+    align-self: center; background: rgba(66, 102, 52, .38); color: #fff; font-size: 14px;
+    padding: 3px 11px; border-radius: 14px; margin: 4px 0;
+  }
+  /* Map bubbles */
+  .b.map { padding: 4px; }
+  .b.map .from, .b.map .reply { margin-left: 6px; margin-right: 6px; }
+  .tile { display: block; width: 400px; height: 156px; border-radius: 11px; overflow: hidden; position: relative; }
+  .tile .t {
+    position: absolute; right: 8px; bottom: 7px; background: rgba(0,0,0,.4); color: #fff;
+    font-size: 12.5px; padding: 2px 7px; border-radius: 10px;
+  }
+  .live { display: flex; align-items: center; gap: 10px; padding: 8px 8px 4px; }
+  .live b { display: block; font-weight: 600; font-size: 15px; }
+  .live span { color: var(--muted); font-size: 14px; }
+  .ring {
+    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 2.5px solid var(--blue);
+    display: grid; place-items: center; color: var(--blue); font-size: 17px; font-weight: 600;
+  }
+  /* Input */
+  .input {
+    height: 58px; flex: none; background: #fff; display: flex; align-items: center; gap: 14px;
+    padding: 0 18px; color: #9aa3ab; border-top: 1px solid #e6e6e6;
+  }
+  .input span { flex: 1; font-size: 15px; }
+</style>
+</head>
+<body>
+
+<!-- One drawn map, used by both map bubbles. -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="land" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice">
+      <rect width="400" height="180" fill="#ece6d8"/>
+      <path d="M0 120 C60 95 90 140 150 118 S260 70 320 96 400 80 400 80 V180 H0Z" fill="#cfe3b8"/>
+      <path d="M0 40 C50 20 110 55 170 30 S280 0 400 22 V0 H0Z" fill="#dfe9cf"/>
+      <path d="M250 180 C255 150 300 140 330 150 S390 170 400 160 V180Z" fill="#c2dba9"/>
+      <g fill="none" stroke="#d6ccb5" stroke-width="1">
+        <path d="M30 70 C90 50 140 90 210 66 S330 40 380 60"/>
+        <path d="M20 88 C90 70 150 108 220 84 S330 62 390 78"/>
+        <path d="M60 52 C110 36 150 66 205 48 S300 26 350 38"/>
+        <path d="M120 150 C170 136 200 160 250 146"/>
+      </g>
+      <path d="M-5 150 C40 140 70 160 110 150 S170 120 200 128 270 168 330 172 400 150 410 152" fill="none" stroke="#9fc6e8" stroke-width="5" stroke-linecap="round"/>
+      <path d="M0 18 L80 60 L150 84 L230 100 L300 120 L400 128" fill="none" stroke="#fff" stroke-width="5"/>
+      <path d="M0 18 L80 60 L150 84 L230 100 L300 120 L400 128" fill="none" stroke="#f3c26b" stroke-width="2.5"/>
+      <path d="M150 84 C160 110 190 130 196 180" fill="none" stroke="#fff" stroke-width="3"/>
+      <path d="M262 0 C252 30 236 60 230 100" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="5 4"/>
+      <path d="M300 34 l10 -14 l10 14z M318 40 l8 -11 l8 11z" fill="#b9ab8f"/>
+      <text x="306" y="56" font-size="10" fill="#8f8570" font-family="-apple-system, sans-serif">перевал</text>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="top">
+  <div class="back">←</div>
+  <div class="gav">П</div>
+  <div class="ttl"><b>Поход · группа</b><span>4 участника</span></div>
+  <div class="icons">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+  </div>
+</div>
+
+<div class="pinbar">
+  <div class="bar"></div>
+  <div><b>Закреплённое сообщение</b><span>Декабрь · оценка расходов inReach</span></div>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#707579" stroke-width="2" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>
+</div>
+
+<main class="chat">
+  <div class="pill">1 декабря</div>
+
+  <!-- formatEstimate: December, 12 track points, 3 of 50 messages, 2 check-ins, November $0.80 over -->
+  <div class="row last">
+    <div class="av on">iR</div>
+    <div class="b">
+      <div class="from">inReach</div>
+      <div class="txt"><b>Декабрь · оценка расходов inReach</b>
+Точки трека: 12 × $0.10 = $1.20
+Сообщения: 3 из 50
+Check-in: 2, бесплатно
+Сверх тарифа ≈ <b>$1.20</b> · тариф $14.99 · всего ≈ $16.19
+Ноябрь: сверх тарифа ≈ $0.80
+<i>Оценка: точки — по ленте MapShare, сообщения и check-in — по письмам, дошедшим до бота; без запросов погоды и сообщений другим адресатам, месяц по UTC. Счёт Garmin — истина.</i><span class="meta">изменено 13:55</span></div>
+    </div>
+  </div>
+  <div class="svc">inReach закрепил «Декабрь · оценка расходов…»</div>
+
+  <div class="pill">13 декабря</div>
+
+  <!-- The cron's live location, started by the first track point. -->
+  <div class="row last">
+    <div class="av on">iR</div>
+    <div class="b map">
+      <div class="from" style="margin-top:3px">inReach</div>
+      <div class="tile">
+        <svg width="400" height="156"><use href="#land"/></svg>
+        <svg width="400" height="156" style="position:absolute;inset:0">
+          <circle cx="214" cy="94" r="30" fill="#3390ec" fill-opacity=".14"/>
+          <circle cx="214" cy="94" r="17" fill="#fff"/>
+          <circle cx="214" cy="94" r="14.5" fill="url(#avg)"/>
+          <defs><linearGradient id="avg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa85c"/><stop offset="1" stop-color="#fb6d38"/></linearGradient></defs>
+          <text x="214" y="98.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="#fff" font-family="-apple-system, sans-serif">iR</text>
+        </svg>
+      </div>
+      <div class="live">
+        <div><b>Геопозиция в реальном времени</b><span>обновлено 3 минуты назад</span></div>
+        <div class="ring">∞</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- formatMessage for the fixtures' mail: Test Hiker, 42.123456 70.654321, TIME_ZONE Asia/Tashkent -->
+  <div class="row" style="margin-top:6px">
+    <div class="av"></div>
+    <div class="b">
+      <div class="from">inReach</div>
+      <div class="txt"><b>inReach · Test Hiker</b><blockquote>На перевале, всё хорошо</blockquote>Отправлено 13 дек., 14:15
+<code>42.12346, 70.65432</code>
+<a href="#">Google Maps</a> · <a href="#">Яндекс Карты</a> · <a href="#">OSM</a>
+<a href="#">Ответить на устройство</a> (страница Garmin)<span class="meta">14:16</span></div>
+    </div>
+  </div>
+
+  <!-- sendLocation, a silent reply to the text. -->
+  <div class="row last">
+    <div class="av on">iR</div>
+    <div class="b map">
+      <div class="reply" style="margin-top:4px"><b>inReach</b>inReach · Test Hiker  На перевале, всё хорошо</div>
+      <div class="tile">
+        <svg width="400" height="156"><use href="#land"/></svg>
+        <svg width="400" height="156" style="position:absolute;inset:0">
+          <ellipse cx="200" cy="100" rx="7" ry="2.5" fill="rgba(0,0,0,.25)"/>
+          <path d="M200 100 C192 86 185 80 185 70 a15 15 0 0 1 30 0 c0 10 -7 16 -15 30z" fill="#e5483b" stroke="#b8342a" stroke-width="1"/>
+          <circle cx="200" cy="70" r="5.5" fill="#fff"/>
+        </svg>
+        <span class="t">14:16</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="input">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.1 1.8 3.5 1.8s2.5-.6 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>
+  <span>Сообщение</span>
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg>
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+</div>
+</body>
+</html>

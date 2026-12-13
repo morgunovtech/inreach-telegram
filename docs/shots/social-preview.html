@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>inReach → Telegram — social preview</title>
+<!--
+  GitHub's social preview, docs/social-preview.png: 1280×640, everything
+  inside 40 px of the edge (GitHub crops them). Colours and type are the
+  family design system v1 (about-me-page ds/v1/tokens.css, light theme);
+  IBM Plex is self-hosted next to this file under the SIL OFL (fonts/OFL.txt).
+  The picture on the right is docs/telegram-group.png, so render that first:
+  sh docs/shots/render.sh does both in order.
+-->
+<style>
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url("fonts/plex-sans-latin-400.woff2") format("woff2"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 600; src: url("fonts/plex-sans-latin-600.woff2") format("woff2"); }
+  @font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url("fonts/plex-mono-latin-400.woff2") format("woff2"); }
+  :root {
+    /* ds/v1 tokens.css, light */
+    --v4-bg: #edeae5;
+    --v4-paper: #f5f2ed;
+    --v4-fg: #14110d;
+    --v4-muted: #5a554c;
+    --v4-line: #c9c5bd;
+    --v4-orange: #d9531e;
+    --v4-orange-text: #b03e10;
+    --v4-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --v4-sans: "IBM Plex Sans", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    width: 1280px; height: 640px; overflow: hidden; background: var(--v4-bg);
+    font-family: var(--v4-sans); color: var(--v4-fg); position: relative;
+    -webkit-font-smoothing: antialiased;
+  }
+  .text { position: absolute; left: 88px; top: 88px; width: 560px; height: 464px; display: flex; flex-direction: column; }
+  .label {
+    font-size: 17px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--v4-orange-text);
+  }
+  h1 { margin: 28px 0 0; font-size: 72px; line-height: 1.04; font-weight: 600; letter-spacing: -0.02em; }
+  h1 .arrow { color: var(--v4-orange); }
+  p { margin: 28px 0 0; font-size: 28px; line-height: 1.33; color: var(--v4-muted); }
+  .foot { margin-top: auto; font-family: var(--v4-mono); font-size: 20px; color: var(--v4-muted); }
+  .rule { position: absolute; left: 88px; top: 72px; width: 56px; height: 4px; background: var(--v4-orange); }
+  .shot {
+    position: absolute; left: 700px; top: 56px; width: 524px; height: 528px; overflow: hidden;
+    border: 1px solid var(--v4-line); border-radius: 18px; background: var(--v4-paper);
+    box-shadow: 0 18px 40px rgba(20, 17, 13, .14);
+  }
+  .shot img { position: absolute; width: 900px; left: -14px; top: -632px; }
+</style>
+</head>
+<body>
+  <div class="rule"></div>
+  <div class="text">
+    <div class="label">Cloudflare Email Worker · MIT</div>
+    <h1>inReach <span class="arrow">→</span><br>Telegram</h1>
+    <p>Garmin inReach messages, live location and a cost estimate in a private Telegram group.</p>
+    <div class="foot">github.com/morgunovtech/inreach-telegram</div>
+  </div>
+  <div class="shot"><img src="../telegram-group.png" alt=""></div>
+</body>
+</html>
