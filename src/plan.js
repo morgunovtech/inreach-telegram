@@ -3,7 +3,11 @@
 // track point — comes by the expected time, the bot tells the group once, and
 // once more when contact is back. It is a message to the group, not SOS: it
 // calls nobody and does not reach Garmin's response center.
+//
+// The plan is read in Russian and English alike, whatever the chat's language;
+// what the bot says is in the chat's language (src/i18n.js).
 
+import { langOf, t } from "./i18n.js";
 import { esc, formatTime, mapLinks } from "./telegram.js";
 
 const MINUTE = 60_000;
@@ -53,24 +57,28 @@ export function parseWhen(s, now, timeZone) {
   return at;
 }
 
-// «каждые 2 ч», «каждые 90 мин», «каждый час», «каждые 1,5 часа».
+// «каждые 2 ч», «каждые 90 мин», «каждый час», «каждые 1,5 часа»; «every 2 h»,
+// «every 90 min», «every hour», «every 1.5 hours».
 export function parseEvery(s) {
-  const m = /кажд\S*\s*(\d+(?:[.,]\d+)?)?\s*(ч|час|мин|m|h)/i.exec(s);
+  const m = /(?:кажд\S*|\bevery)\s*(\d+(?:[.,]\d+)?)?\s*(ч|час|мин|m|h)/i.exec(s);
   if (!m) return null;
   const n = m[1] ? Number(m[1].replace(",", ".")) : 1;
   return Math.round(n * (/^(ч|час|h)/i.test(m[2]) ? HOUR : MINUTE));
 }
 
 const LABELS = [
-  ["route", /^(маршрут|куда)/i],
-  ["contact", /^(связь|на связи|check-?in|чек-?ин)/i],
-  ["deadline", /^(вернусь|возвращение|вернуться|срок)/i],
-  ["ifSilent", /^(если тишина|если молчу|если пропаду|что делать)/i],
+  ["route", /^(маршрут|куда|route)/i],
+  ["contact", /^(связь|на связи|check-?in|чек-?ин|contact)/i],
+  ["deadline", /^(вернусь|возвращение|вернуться|срок|back|return)/i],
+  ["ifSilent", /^(если тишина|если молчу|если пропаду|что делать|if silent|if no contact|what to do)/i],
 ];
 
+// A message that starts with one of these labels is a plan.
+export const PLAN_START = /^\s*(вернусь|маршрут|связь|back(?: by)?|route|contact)\s*:/im;
+
 // The plan, one «label: value» per line; a line without a label continues the
-// field above it. Returns { plan } or { error } in Russian for the owner.
-export function parsePlan(text, now, timeZone) {
+// field above it. Returns { plan } or { error } for the owner, in `lang`.
+export function parsePlan(text, now, timeZone, lang = "ru") {
   const fields = {};
   let current = null;
   for (const raw of String(text).split("\n")) {
@@ -86,23 +94,19 @@ export function parsePlan(text, now, timeZone) {
       fields[current] += `\n${line}`;
     }
   }
-  if (!fields.deadline) return { error: "Нет строки «Вернусь: …» — когда ты вернёшься." };
+  if (!fields.deadline) return { error: t(lang, "errNoDeadline") };
   const deadline = parseWhen(fields.deadline, now, timeZone);
-  if (!deadline) return { error: "Не понял время в «Вернусь:». Пример: «Вернусь: 20:00 15.12»." };
+  if (!deadline) return { error: t(lang, "errDeadlineTime") };
   if (deadline <= now || deadline > now + 30 * 24 * HOUR) {
-    return { error: "Время в «Вернусь:» должно быть в будущем и не дальше месяца." };
+    return { error: t(lang, "errDeadlineRange") };
   }
   let every = null;
   let by = null;
   if (fields.contact) {
     every = parseEvery(fields.contact);
     if (every === null) by = parseWhen(fields.contact, now, timeZone);
-    if (every === null && by === null) {
-      return { error: "Не понял «Связь:». Пример: «Связь: каждые 2 ч» или «Связь: до 14:00»." };
-    }
-    if (every !== null && (every < 10 * MINUTE || every > 48 * HOUR)) {
-      return { error: "Интервал связи — от 10 минут до 48 часов." };
-    }
+    if (every === null && by === null) return { error: t(lang, "errContact") };
+    if (every !== null && (every < 10 * MINUTE || every > 48 * HOUR)) return { error: t(lang, "errInterval") };
   }
   return {
     plan: {
@@ -116,99 +120,92 @@ export function parsePlan(text, now, timeZone) {
   };
 }
 
-export const TEMPLATE = [
-  "Пришли план одним сообщением, по строке на пункт:",
-  "",
-  "Маршрут: Чимган → Большой Чимган, ночёвка у ручья",
-  "Связь: каждые 2 ч",
-  "Вернусь: 20:00 15.12",
-  "Если тишина: звонить Ане +998…, потом в МЧС",
-  "",
-  "«Связь:» — «каждые N ч» (сообщение, check-in или точка трека) или «до 14:00» (хоть раз до этого времени). Без неё бот следит только за временем возвращения.",
-].join("\n");
-
-export function formatDuration(ms) {
+export function formatDuration(ms, lang = "ru") {
   const min = Math.max(0, Math.round(ms / MINUTE));
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h && m) return `${h} ч ${m} мин`;
-  return h ? `${h} ч` : `${m} мин`;
+  return t(lang, "duration", Math.floor(min / 60), min % 60);
 }
 
-function contactLine(plan, timeZone) {
-  if (plan.every) return `Связь: каждые ${formatDuration(plan.every)}`;
-  if (plan.by) return `Связь: хотя бы раз до ${esc(formatTime(new Date(plan.by), timeZone))}`;
-  return "Связь: без расписания, бот следит за временем возвращения";
+const time = (ms, timeZone, lang) => esc(formatTime(new Date(ms), timeZone, lang));
+
+function contactLine(plan, timeZone, lang) {
+  if (plan.every) return t(lang, "contactEvery", formatDuration(plan.every, lang));
+  if (plan.by) return t(lang, "contactBy", time(plan.by, timeZone, lang));
+  return t(lang, "contactNone");
 }
 
-function planLines(plan, timeZone) {
+function planLines(plan, timeZone, lang) {
   const out = [];
-  if (plan.route) out.push(`Маршрут: ${esc(plan.route)}`);
-  out.push(contactLine(plan, timeZone));
-  out.push(`Вернусь до: ${esc(formatTime(new Date(plan.deadline), timeZone))}`);
-  if (plan.ifSilent) out.push(`Если тишина: ${esc(plan.ifSilent)}`);
+  if (plan.route) out.push(t(lang, "route", esc(plan.route)));
+  out.push(contactLine(plan, timeZone, lang));
+  out.push(t(lang, "backBy", time(plan.deadline, timeZone, lang)));
+  if (plan.ifSilent) out.push(t(lang, "ifSilent", esc(plan.ifSilent)));
   return out;
 }
 
-const NOT_SOS = "<i>Это сообщение группе, не SOS: бот никого не вызывает и до службы спасения Garmin не доходит.</i>";
-
-export function formatPlanSet(plan, timeZone) {
+export function formatPlanSet(plan, timeZone, lang = "ru") {
   return [
-    `🧭 <b>План: ${esc(plan.name)}</b>`,
-    ...planLines(plan, timeZone),
-    "Если связи не будет вовремя, я напишу сюда.",
-    NOT_SOS,
+    t(lang, "planTitle", esc(plan.name)),
+    ...planLines(plan, timeZone, lang),
+    t(lang, "planWillTell"),
+    t(lang, "notSos"),
   ].join("\n");
 }
 
-function lastPlace(contact, timeZone) {
-  if (!contact || contact.lat === null || contact.lat === undefined) return "Последнего места нет.";
+function lastPlace(contact, timeZone, lang) {
+  if (!contact || contact.lat === null || contact.lat === undefined) return t(lang, "noPlace");
   const lat = Number(contact.lat).toFixed(5);
   const lon = Number(contact.lon).toFixed(5);
-  const links = mapLinks(lat, lon)
+  const links = mapLinks(lat, lon, lang)
     .map(([name, url]) => `<a href="${esc(url)}">${name}</a>`)
     .join(" · ");
-  const when = contact.placeTime ? ` (${esc(formatTime(new Date(contact.placeTime), timeZone))})` : "";
-  return `Последнее место${when}: <code>${lat}, ${lon}</code>\n${links}`;
+  const when = contact.placeTime ? time(contact.placeTime, timeZone, lang) : "";
+  return t(lang, "lastPlace", when, `<code>${lat}, ${lon}</code>\n${links}`);
 }
 
-function heardSince(contact, timeZone) {
-  return contact?.time ? esc(formatTime(new Date(contact.time), timeZone)) : "начала плана";
+// The last contact's time, or null: «since the plan was set».
+function heardSince(contact, timeZone, lang) {
+  return contact?.time ? time(contact.time, timeZone, lang) : null;
 }
 
-export function formatSilence(plan, contact, due, timeZone) {
+export function formatSilence(plan, contact, due, timeZone, lang = "ru") {
   return [
-    `🔴 <b>${esc(plan.name)} не выходит на связь с ${heardSince(contact, timeZone)}</b>`,
-    `Ждали до ${esc(formatTime(new Date(due), timeZone))}.`,
-    lastPlace(contact, timeZone),
-    ...planLines(plan, timeZone),
-    NOT_SOS,
+    t(lang, "silence", esc(plan.name), heardSince(contact, timeZone, lang)),
+    t(lang, "waitedUntil", time(due, timeZone, lang)),
+    lastPlace(contact, timeZone, lang),
+    ...planLines(plan, timeZone, lang),
+    t(lang, "notSos"),
   ].join("\n");
 }
 
-export function formatDeadline(plan, contact, timeZone) {
+export function formatDeadline(plan, contact, timeZone, lang = "ru") {
   return [
-    `🔴 <b>${esc(plan.name)} не отметил «вернулся» к ${esc(formatTime(new Date(plan.deadline), timeZone))}</b>`,
-    `Последняя связь: ${heardSince(contact, timeZone)}.`,
-    lastPlace(contact, timeZone),
-    ...planLines(plan, timeZone),
-    NOT_SOS,
+    t(lang, "deadlineMissed", esc(plan.name), time(plan.deadline, timeZone, lang)),
+    t(lang, "lastContact", heardSince(contact, timeZone, lang)),
+    lastPlace(contact, timeZone, lang),
+    ...planLines(plan, timeZone, lang),
+    t(lang, "notSos"),
   ].join("\n");
 }
 
-export function formatBack(plan, contact, alertedAt, timeZone) {
-  return `✅ <b>${esc(plan.name)} снова на связи</b> — ${esc(formatTime(new Date(contact.time), timeZone))}, тишина длилась ${formatDuration(contact.time - (plan.silentSince || alertedAt))}.`;
+export function formatBack(plan, contact, alertedAt, timeZone, lang = "ru") {
+  return t(
+    lang,
+    "contactBack",
+    esc(plan.name),
+    time(contact.time, timeZone, lang),
+    formatDuration(contact.time - (plan.silentSince || alertedAt), lang),
+  );
 }
 
-export function formatStatus(plan, contact, now, timeZone) {
-  if (!plan) return "Плана нет. Нажми «🧭 План», чтобы прислать его перед выходом.";
+export function formatStatus(plan, contact, now, timeZone, lang = "ru") {
+  if (!plan) return t(lang, "noPlan");
   const due = dueAt(plan, contact);
   return [
-    `🧭 <b>План: ${esc(plan.name)}</b>`,
-    ...planLines(plan, timeZone),
-    `Последняя связь: ${heardSince(contact, timeZone)}.`,
-    due ? `Жду связи до ${esc(formatTime(new Date(due), timeZone))}.` : "Расписания связи нет.",
-    plan.alerted ? "⚠️ Группа уже предупреждена о тишине." : "",
+    t(lang, "planTitle", esc(plan.name)),
+    ...planLines(plan, timeZone, lang),
+    t(lang, "lastContact", heardSince(contact, timeZone, lang)),
+    due ? t(lang, "dueBy", time(due, timeZone, lang)) : t(lang, "noSchedule"),
+    plan.alerted ? t(lang, "alreadyAlerted") : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -233,23 +230,24 @@ export function watchPlan(state, env, now) {
   const plan = state.plan;
   if (!plan) return [];
   const tz = env.TIME_ZONE || "UTC";
+  const lang = langOf(env, state);
   const contact = state.contact;
   const out = [];
 
   if (plan.alerted && contact?.time > plan.alertedAt) {
-    out.push({ text: formatBack(plan, contact, plan.alertedAt, tz), silent: false, log: "plan: contact is back" });
+    out.push({ text: formatBack(plan, contact, plan.alertedAt, tz, lang), silent: false, log: "plan: contact is back" });
     plan.alerted = false;
     plan.silentSince = null;
   }
   const due = dueAt(plan, contact);
   if (!plan.alerted && due !== null && now > due + grace(env)) {
-    out.push({ text: formatSilence(plan, contact, due, tz), silent: false, log: "plan: silence alert" });
+    out.push({ text: formatSilence(plan, contact, due, tz, lang), silent: false, log: "plan: silence alert" });
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
   }
   if (!plan.deadlineAlerted && now > plan.deadline + grace(env)) {
-    out.push({ text: formatDeadline(plan, contact, tz), silent: false, log: "plan: deadline alert" });
+    out.push({ text: formatDeadline(plan, contact, tz, lang), silent: false, log: "plan: deadline alert" });
     plan.deadlineAlerted = true;
   }
   // A plan nobody closed ends a week after its deadline, quietly.

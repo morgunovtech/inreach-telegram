@@ -1,12 +1,11 @@
 // The month's spending, estimated from the MapShare feed. The plan renews on
 // the 1st; the month here is the UTC month, so a point sent in the first hours
 // of the 1st local time can land in the previous month. Garmin's bill is the
-// truth: the message says so.
+// truth: the message says so. Its words are in the chat's language
+// (src/i18n.js).
 
-const MONTHS = [
-  "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-  "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
-];
+import { t } from "./i18n.js";
+import { formatTime } from "./telegram.js";
 
 export function monthKey(ms) {
   return new Date(ms).toISOString().slice(0, 7); // 2026-12
@@ -17,8 +16,8 @@ export function monthStart(ms) {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
 }
 
-export function monthName(key) {
-  return MONTHS[Number(key.slice(5, 7)) - 1] || key;
+export function monthName(key, lang = "ru") {
+  return t(lang, "months")[Number(key.slice(5, 7)) - 1] || key;
 }
 
 function num(v, fallback) {
@@ -56,28 +55,19 @@ export function compute(counts, p) {
 
 // The pinned message. It holds no clock time, so it changes — and is edited —
 // only when a number changes.
-export function formatEstimate({ month, counts, p, prev, feedDownSince, timeZone }) {
+export function formatEstimate({ month, counts, p, prev, feedDownSince, timeZone, lang = "ru" }) {
   const c = compute(counts, p);
   const lines = [];
-  lines.push(`<b>${monthName(month)} · оценка расходов inReach</b>`);
-  lines.push(`Точки трека: ${counts.track} × ${usd(p.point)} = ${usd(c.points)}`);
-  const msgs = `Сообщения: ${counts.message} из ${p.included}`;
-  lines.push(c.overMessages > 0 ? `${msgs} · сверх: ${c.overMessages} × ${usd(p.extra)} = ${usd(c.messages)}` : msgs);
-  lines.push(`Check-in: ${counts.checkin}, бесплатно`);
-  lines.push(`Сверх тарифа ≈ <b>${usd(c.over)}</b> · тариф ${usd(p.plan)} · всего ≈ ${usd(c.total)}`);
-  if (prev) lines.push(`${monthName(prev.month)}: сверх тарифа ≈ ${usd(prev.over)}`);
-  if (feedDownSince) {
-    const since = new Intl.DateTimeFormat("ru-RU", {
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone,
-    }).format(new Date(feedDownSince));
-    lines.push(`⚠️ MapShare не отвечает с ${since} — цифры могут отставать.`);
-  }
+  lines.push(`<b>${t(lang, "estimateTitle", monthName(month, lang))}</b>`);
+  lines.push(t(lang, "trackPoints", counts.track, usd(p.point), usd(c.points)));
+  const msgs = t(lang, "messages", counts.message, p.included);
   lines.push(
-    "<i>Оценка: точки — по ленте MapShare, сообщения и check-in — по письмам, дошедшим до бота; без запросов погоды и сообщений другим адресатам, месяц по UTC. Счёт Garmin — истина.</i>",
+    c.overMessages > 0 ? msgs + t(lang, "messagesOver", c.overMessages, usd(p.extra), usd(c.messages)) : msgs,
   );
+  lines.push(t(lang, "checkins", counts.checkin));
+  lines.push(t(lang, "total", usd(c.over), usd(p.plan), usd(c.total)));
+  if (prev) lines.push(t(lang, "prevMonth", monthName(prev.month, lang), usd(prev.over)));
+  if (feedDownSince) lines.push(t(lang, "feedDown", formatTime(new Date(feedDownSince), timeZone, lang)));
+  lines.push(t(lang, "estimateNote"));
   return lines.join("\n");
 }

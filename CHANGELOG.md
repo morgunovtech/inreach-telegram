@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2026-12-14
+
+- English. Everything the bot says — its private chat and buttons (🧭 Plan, ✅ I'm back, 📍 Status), the plan and the silence alerts in the group, the device messages, the pinned estimate — is in English or Russian, from one dictionary, `src/i18n.js`, with the same keys in both; a test renders every English text and fails on the first Cyrillic letter. The Russian texts are unchanged; the Russian help gains one line, «🌐 English: /lang».
+- The language belongs to the chat: the first `/start` takes the owner's Telegram language (Russian stays Russian, anything else gets English), `/lang` switches at any time (`/lang en`, `/lang ru` pick one), and it is kept in KV with the state. `BOT_LANG` in `[vars]` is only the default for a new deployment; with neither, the bot speaks Russian, so a deployment that ran 1.1 keeps speaking Russian. A switch edits the pinned estimate into the new language in place.
+- Buttons and plans are understood in both languages, whichever is on: `Route:`, `Contact: every 2 h` or `by 14:00`, `Back by: 20:00 15.12`, `If silent:` work as their Russian twins do.
+
 ## 1.1.1 — 2026-12-13
 
 - The estimate counts messages and check-ins from the mail that reaches the Worker, and only track points from the MapShare feed. The feed holds only what was sent to MapShare, so on production it showed 0 messages after a real one. A mail is a check-in when its text is one of the three check-in texts. One KV key a month, `mail:YYYY-MM`, holds the two numbers. Mail delivered before 1.1.1 is not in December's count.

@@ -14,7 +14,8 @@ import PostalMime from "postal-mime";
 import { checkGarmin } from "./auth.js";
 import { parseInreach } from "./parse.js";
 import { checkinTexts, isCheckinText } from "./feed.js";
-import { HEARD_KEY, mailKey, runCron } from "./scheduled.js";
+import { langOf } from "./i18n.js";
+import { HEARD_KEY, loadState, mailKey, runCron } from "./scheduled.js";
 import { deliver } from "./telegram.js";
 
 export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
@@ -42,13 +43,26 @@ export default {
     const body = mail.text || htmlToText(mail.html || "");
     const parsed = parseInreach(body, mail.subject || "");
     const date = mail.date ? new Date(mail.date) : new Date();
-    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC" }, env, fetchImpl);
+    const lang = await readLang(env);
+    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang }, env, fetchImpl);
     if (env.STATE) await recordMail(env, date, parsed);
     console.log(
       `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}`,
     );
   },
 };
+
+// The chat's language is kept in the cron's state. Reading it must not throw
+// either: the message goes out in the default language instead.
+async function readLang(env) {
+  if (!env.STATE) return langOf(env, null);
+  try {
+    return langOf(env, await loadState(env.STATE));
+  } catch (err) {
+    console.log(`lang: not read (${err.message})`);
+    return langOf(env, null);
+  }
+}
 
 // What the cron needs from a delivered mail: a sign of life for the trip
 // plan's silence watch, and the month's count of messages and check-ins for

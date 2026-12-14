@@ -46,6 +46,10 @@ SILENCE_GRACE_MIN = "30"
 # Optional: the owner's Telegram user id. Without it, the first /start in a
 # private chat with the bot makes its sender the owner.
 # TELEGRAM_OWNER_ID = ""
+# Optional: the bot's language, «en» or «ru», until the owner switches it with
+# /lang in the chat. Without it the first /start takes the owner's Telegram
+# language, and before that the bot speaks Russian.
+# BOT_LANG = "en"
 # The plan, for the pinned estimate (inReach Essential, renews on the 1st;
 # garmin.com/en-US/p/837461 and Garmin's mail of 2026-08-01). Check-ins are
 # free and unlimited. Change these when the plan or the prices change.

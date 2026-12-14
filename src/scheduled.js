@@ -10,6 +10,7 @@
 import { toGroup, pollUpdates } from "./bot.js";
 import { checkinTexts, classify, fetchFeed, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
+import { langOf } from "./i18n.js";
 import { watchPlan } from "./plan.js";
 import { call } from "./telegram.js";
 
@@ -300,6 +301,8 @@ export async function updatePinned(state, env, fetchImpl) {
     prev: state.prev,
     feedDownSince: state.feedDownSince,
     timeZone: env.TIME_ZONE || "UTC",
+    // A new language edits the pinned message in place, like a new number.
+    lang: langOf(env, state),
   });
   // A message sent but not pinned (no right, Telegram down) is pinned later,
   // without sending another one.
