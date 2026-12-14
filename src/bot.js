@@ -7,29 +7,41 @@
 // TELEGRAM_OWNER_ID); nobody else gets an answer; in the group the bot shows
 // no keyboard and answers nothing; three buttons under the input field, no
 // published command list; owner text outside a step gets an answer.
+//
+// It speaks the chat's language (src/i18n.js): the first /start takes the
+// owner's Telegram language unless BOT_LANG is set, /lang switches. Buttons
+// and plans are understood in either language.
 
-import { TEMPLATE, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
+import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
+import { PLAN_START, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
 
-export const BUTTONS = { plan: "🧭 План", back: "✅ Вернулся", status: "📍 Статус" };
-const KEYBOARD = {
-  keyboard: [[{ text: BUTTONS.plan }, { text: BUTTONS.back }, { text: BUTTONS.status }]],
-  resize_keyboard: true,
-  is_persistent: true,
+export const buttons = (lang) => ({
+  plan: t(lang, "btnPlan"),
+  back: t(lang, "btnBack"),
+  status: t(lang, "btnStatus"),
+});
+
+const keyboard = (lang) => {
+  const b = buttons(lang);
+  return {
+    keyboard: [[{ text: b.plan }, { text: b.back }, { text: b.status }]],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
 };
 
-const HELP = [
-  "Я пересылаю в группу сообщения с inReach, веду живую геопозицию, пока включён трек, и держу закреплённую оценку расходов.",
-  "",
-  "Перед выходом пришли план («🧭 План»): если связи не будет вовремя, я напишу группе. Вернулся — «✅ Вернулся».",
-  "Это не SOS: я никого не вызываю. SOS — только кнопкой на устройстве.",
-].join("\n");
-
-async function reply(env, chatId, text, fetchImpl) {
+async function reply(env, chatId, text, lang, fetchImpl) {
   await call(
     env,
     "sendMessage",
-    { chat_id: chatId, text, parse_mode: "HTML", reply_markup: KEYBOARD, link_preview_options: { is_disabled: true } },
+    {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      reply_markup: keyboard(lang),
+      link_preview_options: { is_disabled: true },
+    },
     fetchImpl,
   );
 }
@@ -53,7 +65,15 @@ function ownerId(env, state) {
   return String(env.TELEGRAM_OWNER_ID || state.owner || "");
 }
 
-const is = (text, button, ...commands) => text === button || commands.some((c) => text === c || text.startsWith(`${c}@`));
+// A button in any language (the keyboard on screen may be from before a
+// language switch), or the command, also as /command@bot.
+const is = (text, key, ...commands) =>
+  (key !== null && LANGS.some((l) => text === t(l, key))) ||
+  commands.some((c) => text === c || text.startsWith(`${c}@`));
+
+// «/lang» switches between the two; «/lang en» picks one (an unknown one keeps
+// the current language).
+const LANG_COMMAND = /^\/lang(?:uage)?(?:@\S+)?(?:\s+(\S+))?$/i;
 
 export async function pollUpdates(state, env, now, fetchImpl) {
   let updates;
@@ -77,6 +97,11 @@ export async function pollUpdates(state, env, now, fetchImpl) {
     if (!ownerId(env, state) && msg.text.startsWith("/start")) {
       state.owner = from;
       console.log("bot: owner set by the first /start");
+      // The owner's Telegram language, unless the deployment set one.
+      if (!state.lang && !validLang(env.BOT_LANG) && msg.from?.language_code) {
+        state.lang = fromTelegram(msg.from.language_code);
+        console.log(`bot: language ${state.lang} from the owner's Telegram`);
+      }
     }
     if (from !== ownerId(env, state)) continue;
     try {
@@ -91,30 +116,37 @@ async function handle(state, env, now, msg, fetchImpl) {
   const tz = env.TIME_ZONE || "UTC";
   const text = msg.text.trim();
   const chat = msg.chat.id;
-
-  if (is(text, "", "/start", "/help")) return reply(env, chat, HELP, fetchImpl);
-  if (is(text, BUTTONS.plan, "/plan")) return reply(env, chat, esc(TEMPLATE), fetchImpl);
-  if (is(text, BUTTONS.status, "/status")) {
-    return reply(env, chat, formatStatus(state.plan, state.contact, now, tz), fetchImpl);
+  const switchTo = LANG_COMMAND.exec(text);
+  if (switchTo) {
+    const current = langOf(env, state);
+    state.lang = switchTo[1] ? validLang(switchTo[1]) || current : LANGS.find((l) => l !== current);
+    console.log(`bot: language ${state.lang}`);
+    return reply(env, chat, `${t(state.lang, "langSet")}\n\n${t(state.lang, "help")}`, state.lang, fetchImpl);
   }
-  if (is(text, BUTTONS.back, "/back")) {
-    if (!state.plan) return reply(env, chat, "Плана и так нет.", fetchImpl);
+  const lang = langOf(env, state);
+  const answer = (body) => reply(env, chat, body, lang, fetchImpl);
+
+  if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
+  if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
+  if (is(text, "btnStatus", "/status")) return answer(formatStatus(state.plan, state.contact, now, tz, lang));
+  if (is(text, "btnBack", "/back")) {
+    if (!state.plan) return answer(t(lang, "noPlanToClose"));
     const name = state.plan.name;
     state.plan = null;
-    await toGroup(env, `✅ <b>${esc(name)} вернулся.</b> План закрыт.`, true, fetchImpl);
+    await toGroup(env, t(lang, "groupBack", esc(name)), true, fetchImpl);
     console.log("plan: closed by the owner");
-    return reply(env, chat, "План закрыт, группа знает.", fetchImpl);
+    return answer(t(lang, "closedToOwner"));
   }
-  if (/^\s*(вернусь|маршрут|связь)\s*:/im.test(text)) {
-    const { plan, error } = parsePlan(text, now, tz);
-    if (error) return reply(env, chat, `${esc(error)}\n\n${esc(TEMPLATE)}`, fetchImpl);
-    plan.name = (msg.from?.first_name || "Владелец").slice(0, 64);
+  if (PLAN_START.test(text)) {
+    const { plan, error } = parsePlan(text, now, tz, lang);
+    if (error) return answer(`${esc(error)}\n\n${esc(t(lang, "template"))}`);
+    plan.name = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
     state.plan = plan;
-    await toGroup(env, formatPlanSet(plan, tz), false, fetchImpl);
+    await toGroup(env, formatPlanSet(plan, tz, lang), false, fetchImpl);
     console.log("plan: set");
-    return reply(env, chat, `План принят и отправлен в группу.\n\n${formatStatus(plan, state.contact, now, tz)}`, fetchImpl);
+    return answer(`${t(lang, "accepted")}\n\n${formatStatus(plan, state.contact, now, tz, lang)}`);
   }
-  return reply(env, chat, "Не понял. План — кнопкой «🧭 План», возвращение — «✅ Вернулся».", fetchImpl);
+  return answer(t(lang, "notUnderstood"));
 }
 
 export { toGroup };

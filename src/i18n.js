@@ -1,0 +1,215 @@
+// Every text the chat sees, in Russian (the original) and English: one
+// dictionary, the same keys in both (test/i18n.test.js checks it and renders
+// every English text, failing on the first Cyrillic letter). Logs stay English
+// and are not here.
+//
+// The language belongs to the chat (~/BOT_PRINCIPLES.md: the chat beats the
+// config): the owner switches it with /lang, and the first /start takes the
+// owner's Telegram language. It is kept in KV with the rest of the state.
+// BOT_LANG in [vars] is only the default before that; without it the bot
+// speaks Russian, as it did before 1.2.0.
+
+export const LANGS = ["ru", "en"];
+const FALLBACK = "ru";
+
+export function validLang(lang) {
+  const l = String(lang || "").trim().toLowerCase();
+  return LANGS.includes(l) ? l : null;
+}
+
+export function langOf(env, state) {
+  return validLang(state?.lang) || validLang(env?.BOT_LANG) || FALLBACK;
+}
+
+// Telegram's language_code («ru», «en», «pt-br»…) to one of ours.
+export function fromTelegram(code) {
+  return /^ru\b/i.test(String(code || "")) ? "ru" : "en";
+}
+
+export function t(lang, key, ...args) {
+  const v = (STRINGS[lang] || STRINGS[FALLBACK])[key];
+  return typeof v === "function" ? v(...args) : v;
+}
+
+const ru = {
+  // Dates and times on every screen.
+  locale: "ru-RU",
+  months: [
+    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+  ],
+  duration: (h, m) => {
+    if (h && m) return `${h} ч ${m} мин`;
+    return h ? `${h} ч` : `${m} мин`;
+  },
+
+  // A device message in the group.
+  noText: "<i>Без текста — только место.</i>",
+  sent: (when) => `Отправлено ${when}`,
+  noCoords: "Координат в письме нет: устройство ещё не поймало GPS или место не отправлялось.",
+  replyLink: "Ответить на устройство",
+  replyNote: "(страница Garmin)",
+  yandexMaps: "Яндекс Карты",
+
+  // The bot's private chat.
+  btnPlan: "🧭 План",
+  btnBack: "✅ Вернулся",
+  btnStatus: "📍 Статус",
+  help: [
+    "Я пересылаю в группу сообщения с inReach, веду живую геопозицию, пока включён трек, и держу закреплённую оценку расходов.",
+    "",
+    "Перед выходом пришли план («🧭 План»): если связи не будет вовремя, я напишу группе. Вернулся — «✅ Вернулся».",
+    "Это не SOS: я никого не вызываю. SOS — только кнопкой на устройстве.",
+    "",
+    "🌐 English: /lang",
+  ].join("\n"),
+  langSet: "Язык: русский.",
+  noPlanToClose: "Плана и так нет.",
+  closedToOwner: "План закрыт, группа знает.",
+  accepted: "План принят и отправлен в группу.",
+  notUnderstood: "Не понял. План — кнопкой «🧭 План», возвращение — «✅ Вернулся».",
+  owner: "Владелец",
+
+  // The trip plan: the template and what is wrong with a plan.
+  template: [
+    "Пришли план одним сообщением, по строке на пункт:",
+    "",
+    "Маршрут: Чимган → Большой Чимган, ночёвка у ручья",
+    "Связь: каждые 2 ч",
+    "Вернусь: 20:00 15.12",
+    "Если тишина: звонить Ане +998…, потом в МЧС",
+    "",
+    "«Связь:» — «каждые N ч» (сообщение, check-in или точка трека) или «до 14:00» (хоть раз до этого времени). Без неё бот следит только за временем возвращения.",
+  ].join("\n"),
+  errNoDeadline: "Нет строки «Вернусь: …» — когда ты вернёшься.",
+  errDeadlineTime: "Не понял время в «Вернусь:». Пример: «Вернусь: 20:00 15.12».",
+  errDeadlineRange: "Время в «Вернусь:» должно быть в будущем и не дальше месяца.",
+  errContact: "Не понял «Связь:». Пример: «Связь: каждые 2 ч» или «Связь: до 14:00».",
+  errInterval: "Интервал связи — от 10 минут до 48 часов.",
+
+  // The plan as the group and the owner see it.
+  planTitle: (name) => `🧭 <b>План: ${name}</b>`,
+  route: (route) => `Маршрут: ${route}`,
+  contactEvery: (every) => `Связь: каждые ${every}`,
+  contactBy: (when) => `Связь: хотя бы раз до ${when}`,
+  contactNone: "Связь: без расписания, бот следит за временем возвращения",
+  backBy: (when) => `Вернусь до: ${when}`,
+  ifSilent: (what) => `Если тишина: ${what}`,
+  planWillTell: "Если связи не будет вовремя, я напишу сюда.",
+  notSos: "<i>Это сообщение группе, не SOS: бот никого не вызывает и до службы спасения Garmin не доходит.</i>",
+  groupBack: (name) => `✅ <b>${name} вернулся.</b> План закрыт.`,
+  noPlan: "Плана нет. Нажми «🧭 План», чтобы прислать его перед выходом.",
+  lastContact: (when) => `Последняя связь: ${when ?? "начала плана"}.`,
+  dueBy: (when) => `Жду связи до ${when}.`,
+  noSchedule: "Расписания связи нет.",
+  alreadyAlerted: "⚠️ Группа уже предупреждена о тишине.",
+
+  // The silence watch's alerts.
+  silence: (name, since) => `🔴 <b>${name} не выходит на связь с ${since ?? "начала плана"}</b>`,
+  waitedUntil: (when) => `Ждали до ${when}.`,
+  deadlineMissed: (name, when) => `🔴 <b>${name} не отметил «вернулся» к ${when}</b>`,
+  contactBack: (name, when, silence) => `✅ <b>${name} снова на связи</b> — ${when}, тишина длилась ${silence}.`,
+  noPlace: "Последнего места нет.",
+  lastPlace: (when, coords) => `Последнее место${when ? ` (${when})` : ""}: ${coords}`,
+
+  // The pinned spending estimate.
+  estimateTitle: (month) => `${month} · оценка расходов inReach`,
+  trackPoints: (n, price, sum) => `Точки трека: ${n} × ${price} = ${sum}`,
+  messages: (n, included) => `Сообщения: ${n} из ${included}`,
+  messagesOver: (n, price, sum) => ` · сверх: ${n} × ${price} = ${sum}`,
+  checkins: (n) => `Check-in: ${n}, бесплатно`,
+  total: (over, plan, total) => `Сверх тарифа ≈ <b>${over}</b> · тариф ${plan} · всего ≈ ${total}`,
+  prevMonth: (month, over) => `${month}: сверх тарифа ≈ ${over}`,
+  feedDown: (since) => `⚠️ MapShare не отвечает с ${since} — цифры могут отставать.`,
+  estimateNote:
+    "<i>Оценка: точки — по ленте MapShare, сообщения и check-in — по письмам, дошедшим до бота; без запросов погоды и сообщений другим адресатам, месяц по UTC. Счёт Garmin — истина.</i>",
+};
+
+const en = {
+  locale: "en-GB",
+  months: [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ],
+  duration: (h, m) => {
+    if (h && m) return `${h} h ${m} min`;
+    return h ? `${h} h` : `${m} min`;
+  },
+
+  noText: "<i>No text, only the place.</i>",
+  sent: (when) => `Sent ${when}`,
+  noCoords: "No coordinates in the mail: the device had no GPS fix yet, or the position was not sent.",
+  replyLink: "Reply to the device",
+  replyNote: "(Garmin's page)",
+  yandexMaps: "Yandex Maps",
+
+  btnPlan: "🧭 Plan",
+  btnBack: "✅ I'm back",
+  btnStatus: "📍 Status",
+  help: [
+    "I forward inReach messages to the group, keep a live location there while tracking is on, and keep a pinned spending estimate.",
+    "",
+    "Before you set off, send a plan (“🧭 Plan”): if contact does not come in time, I will tell the group. Back home: “✅ I'm back”.",
+    "This is not SOS: I call nobody. SOS is the button on the device only.",
+    "",
+    "🌐 Русский: /lang",
+  ].join("\n"),
+  langSet: "Language: English.",
+  noPlanToClose: "There is no plan to close.",
+  closedToOwner: "Plan closed; the group knows.",
+  accepted: "Plan accepted and posted to the group.",
+  notUnderstood: "I didn't understand. A plan: “🧭 Plan”; back home: “✅ I'm back”.",
+  owner: "Owner",
+
+  template: [
+    "Send the plan as one message, a line per item:",
+    "",
+    "Route: Chimgan → Big Chimgan, camp by the stream",
+    "Contact: every 2 h",
+    "Back by: 20:00 15.12",
+    "If silent: call Anna +998…, then mountain rescue",
+    "",
+    "“Contact:” is “every N h” (a message, a check-in or a track point) or “by 14:00” (at least once before then). Without it the bot watches only the return time. Dates are day.month.",
+  ].join("\n"),
+  errNoDeadline: "No “Back by: …” line: when will you be back?",
+  errDeadlineTime: "I can't read the time in “Back by:”. Example: “Back by: 20:00 15.12”.",
+  errDeadlineRange: "The time in “Back by:” must be in the future and at most a month ahead.",
+  errContact: "I can't read “Contact:”. Example: “Contact: every 2 h” or “Contact: by 14:00”.",
+  errInterval: "The contact interval is 10 minutes to 48 hours.",
+
+  planTitle: (name) => `🧭 <b>Plan: ${name}</b>`,
+  route: (route) => `Route: ${route}`,
+  contactEvery: (every) => `Contact: every ${every}`,
+  contactBy: (when) => `Contact: at least once by ${when}`,
+  contactNone: "Contact: no schedule; the bot watches the return time",
+  backBy: (when) => `Back by: ${when}`,
+  ifSilent: (what) => `If silent: ${what}`,
+  planWillTell: "If contact does not come in time, I will post here.",
+  notSos: "<i>This is a message to the group, not SOS: the bot calls nobody and does not reach Garmin's response center.</i>",
+  groupBack: (name) => `✅ <b>${name} is back.</b> The plan is closed.`,
+  noPlan: "No plan. Press “🧭 Plan” to send one before you set off.",
+  lastContact: (when) => (when ? `Last contact: ${when}.` : "Last contact: none since the plan was set."),
+  dueBy: (when) => `Expecting contact by ${when}.`,
+  noSchedule: "No contact schedule.",
+  alreadyAlerted: "⚠️ The group has already been told about the silence.",
+
+  silence: (name, since) => `🔴 <b>No contact from ${name} since ${since ?? "the plan was set"}</b>`,
+  waitedUntil: (when) => `Expected by ${when}.`,
+  deadlineMissed: (name, when) => `🔴 <b>${name} has not reported back by ${when}</b>`,
+  contactBack: (name, when, silence) => `✅ <b>${name} is in touch again</b> — ${when}, after ${silence} of silence.`,
+  noPlace: "No last position.",
+  lastPlace: (when, coords) => `Last position${when ? ` (${when})` : ""}: ${coords}`,
+
+  estimateTitle: (month) => `${month} · inReach spending estimate`,
+  trackPoints: (n, price, sum) => `Track points: ${n} × ${price} = ${sum}`,
+  messages: (n, included) => `Messages: ${n} of ${included}`,
+  messagesOver: (n, price, sum) => ` · over: ${n} × ${price} = ${sum}`,
+  checkins: (n) => `Check-ins: ${n}, free`,
+  total: (over, plan, total) => `Over the plan ≈ <b>${over}</b> · plan ${plan} · total ≈ ${total}`,
+  prevMonth: (month, over) => `${month}: over the plan ≈ ${over}`,
+  feedDown: (since) => `⚠️ MapShare has not answered since ${since}; the numbers may lag.`,
+  estimateNote:
+    "<i>An estimate: track points from the MapShare feed, messages and check-ins from the mail that reached the bot; no weather requests or messages to other recipients; the month is UTC. Garmin's bill is the truth.</i>",
+};
+
+export const STRINGS = { ru, en };

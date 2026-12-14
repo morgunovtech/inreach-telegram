@@ -22,6 +22,7 @@ Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm 
 - The cron writes KV only when the state changed (the free plan allows 1000 writes a day). KV holds only the last contact's time and position, the trip plan and counters; never message text.
 - Plan prices live in `wrangler.toml` `[vars]`, never in code. The estimate always says that Garmin's bill is the truth.
 - Test fixtures use made-up names and positions, never the owner's real ones.
+- Every text the chat sees lives in `src/i18n.js`, in Russian and English under the same keys; logs stay English. The owner's deployment speaks Russian: never change a Russian text as a side effect of an English one.
 
 ## Outside the repo
 

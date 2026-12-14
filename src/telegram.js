@@ -1,7 +1,10 @@
 // The chat gets one message — the text, when it was sent, the coordinates and
 // links to maps — and a map pin under it. Rules from ~/BOT_PRINCIPLES.md: text
 // from a mail is data (escaped, direction marks cut, links defanged, no link
-// previews); only links the Worker builds itself are clickable.
+// previews); only links the Worker builds itself are clickable. Its words are
+// in the chat's language (src/i18n.js).
+
+import { t } from "./i18n.js";
 
 const API = "https://api.telegram.org";
 // Direction and formatting marks that make text read backwards (U+202A–202E,
@@ -25,48 +28,45 @@ export function defang(s) {
   });
 }
 
-export function formatTime(date, timeZone) {
+export function formatTime(date, timeZone, lang = "ru") {
   const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
   const opts = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  const locale = t(lang, "locale");
   try {
-    return new Intl.DateTimeFormat("ru-RU", { ...opts, timeZone }).format(d);
+    return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);
   } catch {
-    return new Intl.DateTimeFormat("ru-RU", { ...opts, timeZone: "UTC" }).format(d) + " UTC";
+    return new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" }).format(d) + " UTC";
   }
 }
 
-export function mapLinks(lat, lon) {
+export function mapLinks(lat, lon, lang = "ru") {
   const ll = `${lat},${lon}`;
   return [
     ["Google Maps", `https://www.google.com/maps/search/?api=1&query=${ll}`],
-    ["Яндекс Карты", `https://yandex.ru/maps/?pt=${lon},${lat}&z=14&l=map`],
+    [t(lang, "yandexMaps"), `https://yandex.ru/maps/?pt=${lon},${lat}&z=14&l=map`],
     ["OSM", `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`],
   ];
 }
 
-export function formatMessage(parsed, { date, timeZone }) {
+export function formatMessage(parsed, { date, timeZone, lang = "ru" }) {
   const out = [];
   out.push(`<b>inReach${parsed.name ? ` · ${esc(defang(parsed.name))}` : ""}</b>`);
-  out.push(
-    parsed.message
-      ? `<blockquote>${esc(defang(parsed.message))}</blockquote>`
-      : "<i>Без текста — только место.</i>",
-  );
-  out.push(`Отправлено ${esc(formatTime(date, timeZone))}`);
+  out.push(parsed.message ? `<blockquote>${esc(defang(parsed.message))}</blockquote>` : t(lang, "noText"));
+  out.push(t(lang, "sent", esc(formatTime(date, timeZone, lang))));
   if (parsed.lat !== null && parsed.lon !== null) {
     const lat = parsed.lat.toFixed(5);
     const lon = parsed.lon.toFixed(5);
     out.push(`<code>${lat}, ${lon}</code>`);
     out.push(
-      mapLinks(lat, lon)
+      mapLinks(lat, lon, lang)
         .map(([name, url]) => `<a href="${esc(url)}">${name}</a>`)
         .join(" · "),
     );
   } else {
-    out.push("Координат в письме нет: устройство ещё не поймало GPS или место не отправлялось.");
+    out.push(t(lang, "noCoords"));
   }
   if (parsed.replyUrl) {
-    out.push(`<a href="${esc(parsed.replyUrl)}">Ответить на устройство</a> (страница Garmin)`);
+    out.push(`<a href="${esc(parsed.replyUrl)}">${t(lang, "replyLink")}</a> ${t(lang, "replyNote")}`);
   }
   return out.join("\n");
 }
@@ -98,9 +98,9 @@ export async function call(env, method, payload, fetchImpl = fetch) {
 // lets it through, Cloudflare answers Garmin with a temporary 4xx and Garmin
 // delivers the mail again later. A failed pin only logs — throwing then would
 // bring the text twice.
-export async function deliver(parsed, { date, timeZone }, env, fetchImpl = fetch) {
+export async function deliver(parsed, { date, timeZone, lang }, env, fetchImpl = fetch) {
   const chatId = env.TELEGRAM_CHAT_ID;
-  const html = formatMessage(parsed, { date, timeZone });
+  const html = formatMessage(parsed, { date, timeZone, lang });
   let sent;
   try {
     sent = await call(

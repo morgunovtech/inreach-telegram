@@ -2,7 +2,7 @@
 
 Messages and positions from a Garmin inReach arrive in a private Telegram group, without the Garmin Messenger app or a phone: a Cloudflare Worker turns Garmin's mail into a Telegram message with a map pin, and adds a live location while tracking, a pinned spending estimate and a silence watch before a trip.
 
-**Status:** v1.1.1, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.2.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -29,7 +29,7 @@ owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest
 
 The device's firmware is not modified. SOS, tracking and the Garmin subscription stay exactly as they were. The Worker only reads the mail Garmin already sends to any e-mail recipient, and the MapShare feed Garmin documents for polling («About inReach KML Feeds» on support.garmin.com).
 
-**Seen working in production** (an inReach Mini 2 on the Essential plan): device messages in the group with their map pin; the pinned estimate; the bot's private chat. **Covered by tests, not yet seen in production:** the live location (needs a trip with tracking on), the silence alert, and counting messages and check-ins from the mail (added in 1.1.1).
+**Seen working in production** (an inReach Mini 2 on the Essential plan): device messages in the group with their map pin; the pinned estimate; the bot's private chat. **Covered by tests, not yet seen in production:** the live location (needs a trip with tracking on), the silence alert, counting messages and check-ins from the mail (added in 1.1.1), and the English interface (added in 1.2.0).
 
 ## What it does
 
@@ -44,7 +44,8 @@ The device's firmware is not modified. SOS, tracking and the Garmin subscription
   - a reply to a MapShare «Locate» is counted as a track point (keep that option off for viewers);
   - each run reads the last 6 hours, and once a day the whole month is read again and replaces the count;
   - if the feed stops answering, the estimate says since when.
-- **A silence watch (dead-man's switch).** Before a trip the owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group. Any sign of life counts as contact: a mail from the device, a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, and the plan. When contact returns it posts once more, with how long the silence lasted. If nobody has pressed «✅ Вернулся» (back) by the return time (plus the same grace), the group gets one more alert. A plan nobody closed is dropped a week after its return time.
+- **A silence watch (dead-man's switch).** Before a trip the owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group. Any sign of life counts as contact: a mail from the device, a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, and the plan. When contact returns it posts once more, with how long the silence lasted. If nobody has pressed «✅ I'm back» by the return time (plus the same grace), the group gets one more alert. A plan nobody closed is dropped a week after its return time.
+- **English or Russian.** Everything the bot says — in its private chat, the plans and alerts in the group, the device messages, the pinned estimate — is in the chat's language. The first `/start` takes the owner's Telegram language (Russian stays Russian, anything else gets English); `/lang` switches at any time, and the pinned estimate is edited into the new language in place. `BOT_LANG` in `[vars]` (`en` or `ru`) sets the language for a new deployment instead; with neither, the bot speaks Russian. Buttons and plans are understood in both languages.
 
 **What it does not do:**
 - **It does not replace SOS.** The silence watch only posts to the Telegram group. It calls nobody, and it never reaches Garmin's response center (IERCC). An SOS goes to Garmin's response center as before, from the device's SOS button only. Keep real people as emergency contacts on explore.garmin.com. The alert also depends on the group reading Telegram, and on Cloudflare and Telegram being up.
@@ -63,23 +64,25 @@ The Worker answers no HTTP requests (`workers_dev = false`, no routes) and keeps
 Garmin's reply link (`inreachlink.com`) and the Google, Yandex and OpenStreetMap links are built into the message for people to open; the Worker never calls them.
 
 - **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes` or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
-- **What KV holds.** One key `state`: the newest point's time, the ids of the live location and the pinned message, the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), the owner's Telegram id, and the current plan. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. No message text. It is written only when something changed (KV's free plan allows 1000 writes a day).
+- **What KV holds.** One key `state`: the newest point's time, the ids of the live location and the pinned message, the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), the owner's Telegram id, the chat's language, and the current plan. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. No message text. It is written only when something changed (KV's free plan allows 1000 writes a day).
 - **Secrets** — the bot token, the group's id and the MapShare access code — are Worker secrets, never in the repository.
 
 ## The bot in a private chat
 
-The bot answers one person, the owner: the first person to send it `/start` in a private chat (or the Telegram user id in `TELEGRAM_OWNER_ID`, if set). Others get no answer, and in the group it answers nothing. The bot speaks Russian; its three buttons at the bottom:
+The bot answers one person, the owner: the first person to send it `/start` in a private chat (or the Telegram user id in `TELEGRAM_OWNER_ID`, if set). Others get no answer, and in the group it answers nothing. It speaks English or Russian (see «English or Russian» above; `/lang` switches); in English its three buttons at the bottom are:
 
-- **🧭 План** (plan) shows the template. Send the plan back as one message, a line per item — route, contact, return time, what to do if silent:
+- **🧭 Plan** shows the template. Send the plan back as one message, a line per item — route, contact, return time, what to do if silent:
   ```
-  Маршрут: Чимган → Большой Чимган, ночёвка у ручья
-  Связь: каждые 2 ч
-  Вернусь: 20:00 15.12
-  Если тишина: звонить …, потом в МЧС
+  Route: Chimgan → Big Chimgan, camp by the stream
+  Contact: every 2 h
+  Back by: 20:00 15.12
+  If silent: call Anna +998…, then mountain rescue
   ```
-  Times are in `TIME_ZONE`. «Вернусь» (return) is required, at most 30 days ahead. «Связь» (contact) is «каждые N ч/мин» (every N hours/minutes, 10 minutes to 48 hours) or «до HH:MM» (by HH:MM); without it the bot watches only the return time. The bot replies with the time it expects contact by; a mistake gets the reason and the template.
-- **✅ Вернулся** (back) closes the plan and tells the group quietly.
-- **📍 Статус** (status) shows the plan, the last contact and when the bot expects the next one.
+  Times are in `TIME_ZONE`; dates are day.month. «Back by» is required, at most 30 days ahead. «Contact» is «every N h» or «every N min» (10 minutes to 48 hours) or «by HH:MM»; without it the bot watches only the return time. The Russian labels (`Маршрут`, `Связь`, `Вернусь`, `Если тишина`) work too. The bot replies with the time it expects contact by; a mistake gets the reason and the template.
+- **✅ I'm back** closes the plan and tells the group quietly.
+- **📍 Status** shows the plan, the last contact and when the bot expects the next one.
+
+The Russian buttons are in [README.ru.md](README.ru.md); a button from either language works whichever language is on.
 
 The Worker reads the bot's updates with `getUpdates` once a minute (no webhook, so no public URL).
 
@@ -93,10 +96,10 @@ Set up once on [explore.garmin.com](https://explore.garmin.com), then sync the d
 
 Before each trip:
 
-4. Send the plan to the bot («🧭 План»).
-5. Send a test from the device: a check-in to the group's contact. It should appear in the group within a few minutes, and «📍 Статус» should show the new contact time.
+4. Send the plan to the bot («🧭 Plan»).
+5. Send a test from the device: a check-in to the group's contact. It should appear in the group within a few minutes, and «📍 Status» should show the new contact time.
 6. Turn tracking on when you set off; the live location appears in the group with the first point.
-7. Back home: «✅ Вернулся».
+7. Back home: «✅ I'm back».
 
 ## Tech stack
 
@@ -128,7 +131,7 @@ npm ci --ignore-scripts
    npx wrangler secret put MAPSHARE_PASSWORD
    npm run deploy
    ```
-   The cron starts by itself. Right after the deploy, send the bot `/start` in a private chat: the first person to do so becomes its owner (or set `TELEGRAM_OWNER_ID` in `[vars]`). The bot pins the estimate: in a basic group every member may pin by default; otherwise give the bot the «Pin messages» right.
+   The cron starts by itself. Right after the deploy, send the bot `/start` in a private chat: the first person to do so becomes its owner (or set `TELEGRAM_OWNER_ID` in `[vars]`), and the bot takes the language of their Telegram app (or `BOT_LANG`, if set). The bot pins the estimate: in a basic group every member may pin by default; otherwise give the bot the «Pin messages» right.
 6. **Email Routing.** If the domain's own mail lives elsewhere (another provider's MX records), put routing on a subdomain so those records stay untouched:
    - Cloudflare → your domain → Email → Email Routing → Settings → *Subdomains* → add `sat`. This adds MX and SPF records for `sat.example.com` only;
    - the route to the Worker:

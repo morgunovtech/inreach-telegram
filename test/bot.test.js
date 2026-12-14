@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { BUTTONS, pollUpdates } from "../src/bot.js";
+import { buttons, pollUpdates } from "../src/bot.js";
 import { ENV, fakeTelegram } from "./fixtures.js";
 
 let logs;
@@ -38,6 +38,7 @@ function bot(inbox) {
 }
 
 const env = { ...ENV };
+const BUTTONS = buttons("ru");
 
 test("the first /start in a private chat makes its sender the owner; the answer has three buttons", async () => {
   const state = {};
