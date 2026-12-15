@@ -37,4 +37,4 @@ jobs:
       pull-requests: read
     runs-on: ubuntu-latest
     steps:
-      - uses: morgunovtech/ci/secrets@acdb4b0827be7849eb4d651dde5e9a596396ff24 # v0.3.0
+      - uses: morgunovtech/ci/secrets@e15f22a8588b366f3458bcd79165a8dc7839ef50 # v0.3.1
