@@ -1,8 +1,7 @@
 # Weekly PR with the npm packages (postal-mime in the Worker, wrangler for the
 # build), monthly PR with the Actions. CI tests and bundles each one. No
-# auto-merge: the repo is private on the free plan, main has no required
-# checks, and `gh pr merge --auto` would merge before CI ran. The owner merges,
-# then redeploys by hand (`npm run deploy`) when postal-mime changed.
+# auto-merge: a postal-mime bump changes the deployed Worker, which is
+# deployed by hand, so the owner merges and then redeploys (`npm run deploy`).
 version: 2
 updates:
   - package-ecosystem: npm
