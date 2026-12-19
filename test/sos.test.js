@@ -134,7 +134,7 @@ test("a cancel that reaches the feed after a newer point with the mark still clo
   await w.run(T0 + 40 * MIN);
   await w.run(T0 + 45 * MIN);
   assert.equal(w.group().length, 3);
-  assert.equal(w.state().sos.on, true);
+  assert.equal(w.state().sos.told, "sos");
 });
 
 test("an SOS event without the mark is not ended by the next point, and does not hide an SOS days later", async () => {
@@ -153,7 +153,7 @@ test("Telegram is down: the SOS is sent on the next minute, not lost", async () 
   w.feed = [ev("1", T0, START, SOS)];
   w.down = true;
   await w.run(T0 + 5 * MIN);
-  assert.equal(w.state().sos.told, false);
+  assert.equal(w.state().sos.told, undefined);
   w.down = false;
   await w.run(T0 + 6 * MIN);
   assert.match(w.group()[0].text, /^🔴 <b>SOS/);
@@ -166,4 +166,65 @@ test("an SOS from long before the update is not news; a cancel alone says nothin
   w.feed = [ev("1", T0 - 10 * HOUR, START, SOS), ev("2", T0, CANCEL)];
   await w.run(T0 + 5 * MIN);
   assert.deepEqual(w.group(), []);
+});
+
+test("gone from the feed, then cancelled on the device, even late: the group hears of the cancel once", async () => {
+  for (const at of [2, 8]) {
+    const w = setup();
+    w.feed = [ev("1", T0 + MIN, START, SOS), point("2", T0 + 3 * MIN)];
+    await w.run(T0 + 5 * MIN);
+    w.feed.push(ev("3", T0 + at * MIN, CANCEL));
+    await w.run(T0 + 10 * MIN);
+    await w.run(T0 + 15 * MIN);
+    assert.equal(w.group().length, 2);
+    assert.match(w.group()[1].text, /^✅ <b>SOS с inReach отменён.* Подан был 13 дек\.?, 10:01\./);
+  }
+});
+
+test("a cancel and a new press that both come late: the SOS stays open, no all-clear", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS), point("4", T0 + 35 * MIN, SOS)];
+  await w.run(T0 + 40 * MIN);
+  w.feed.push(ev("2", T0 + 20 * MIN, CANCEL, SOS), ev("3", T0 + 30 * MIN, START, SOS));
+  await w.run(T0 + 45 * MIN);
+  await w.run(T0 + 50 * MIN);
+  assert.equal(w.group().length, 1);
+  assert.match(w.group()[0].text, /^🔴/);
+});
+
+test("pressed and cancelled a second time between two reads: the second one is told too", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS), ev("2", T0 + 2 * MIN, CANCEL)];
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(ev("3", T0 + 6 * MIN, START, SOS), ev("4", T0 + 8 * MIN, CANCEL));
+  await w.run(T0 + 10 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /10:08\. Подан был 13 дек\.?, 10:06/);
+});
+
+const orders = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r])));
+
+test("whatever the order the events reach the feed in, the group ends up knowing the truth", async () => {
+  const cases = [
+    ["sos", [ev("1", T0, START, SOS), ev("2", T0 + 20 * MIN, CANCEL, SOS), ev("3", T0 + 30 * MIN, START, SOS), point("4", T0 + 35 * MIN, SOS)]],
+    ["canceled", [ev("1", T0, START, SOS), ev("2", T0 + 2 * MIN, "Emergency confirmed.", SOS), ev("3", T0 + 20 * MIN, CANCEL, SOS), point("4", T0 + 21 * MIN, SOS)]],
+    ["canceled", [ev("1", T0, START, SOS), ev("2", T0 + 20 * MIN, CANCEL), point("3", T0 + 21 * MIN)]],
+    ["gone", [ev("1", T0, START, SOS), point("2", T0 + 10 * MIN, SOS), point("3", T0 + 20 * MIN)]],
+  ];
+  const last = { sos: /^🔴 (?![^]*⚠️)/, canceled: /^✅/, gone: /⚠️ <b>Garmin больше не показывает SOS/ };
+  for (const [end, events] of cases) {
+    for (const order of orders(events)) {
+      const w = setup();
+      for (const [i, e] of order.entries()) {
+        w.feed.push(e);
+        await w.run(T0 + (40 + 5 * i) * MIN);
+      }
+      await w.run(T0 + 70 * MIN);
+      assert.equal(w.state().sos.told, end);
+      assert.match(w.group().at(-1).text, last[end]);
+      const n = w.group().length;
+      await w.run(T0 + 75 * MIN);
+      assert.equal(w.group().length, n);
+    }
+  }
 });
