@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import worker, { htmlToText } from "../src/index.js";
-import { ENV, emailMessage, fakeTelegram, rawMail } from "./fixtures.js";
+import { mailKey } from "../src/scheduled.js";
+import { BODY_INVITE, ENV, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -88,4 +89,51 @@ test("an HTML-only mail is read through htmlToText", async () => {
 
 test("htmlToText keeps lines and decodes entities", () => {
   assert.equal(htmlToText("<style>p{}</style><p>a &amp; b</p><p>c&nbsp;d</p>"), "a & b\nc d");
+});
+
+const MAIL_TIME = Date.parse("2026-12-13T09:15:00Z");
+
+test("a MapShare invitation reaches the chat without the code, the link or Garmin's lines", async () => {
+  const tg = fakeTelegram();
+  const kv = fakeKV({ state: JSON.stringify({ live: { messageId: 7, time: 1 } }) });
+  await worker.email(emailMessage(rawMail({ body: BODY_INVITE, subject: "Follow my trip" })), { ...ENV, STATE: kv }, {}, tg.impl);
+  assert.deepEqual(
+    tg.calls.map((c) => c.method),
+    ["sendMessage"],
+  );
+  const lines = tg.calls[0].payload.text.split("\n");
+  assert.equal(lines.length, 4);
+  assert.equal(lines[0], "<b>inReach · Test Hiker</b>");
+  assert.equal(lines[1], "<blockquote>Выхожу на маршрут!</blockquote>");
+  assert.match(lines[2], /^Отправлено 13 дек/);
+  assert.equal(lines[3], "📍 Где сейчас — смотрите живую геопозицию в этом чате.");
+  assert.match(logs.join("\n"), /position=no pin=no reply-link=no mapshare-invite$/m);
+  assert.doesNotMatch(logs.join("\n"), /made-up-code|TESTMAP|маршрут/);
+});
+
+test("without a live location the invitation does not point to one", async () => {
+  const tg = fakeTelegram();
+  await worker.email(emailMessage(rawMail({ body: BODY_INVITE })), { ...ENV, STATE: fakeKV() }, {}, tg.impl);
+  assert.doesNotMatch(tg.calls[0].payload.text, /геопозици|Координат/);
+});
+
+test("an invitation counts as a paid message even with a check-in's text", async () => {
+  const kv = fakeKV();
+  const env = { ...ENV, STATE: kv, CHECKIN_TEXTS: "I'm starting my trip." };
+  const body = BODY_INVITE.replace("Выхожу на маршрут!", "I'm starting my trip.");
+  await worker.email(emailMessage(rawMail({ body })), env, {}, fakeTelegram().impl);
+  assert.deepEqual(JSON.parse(kv.store.get(mailKey(MAIL_TIME))), { message: 1, checkin: 0 });
+});
+
+test("the access code is hidden in a mail of an unknown shape, in the plain-text fallback too", async () => {
+  const tg = fakeTelegram({
+    sendMessage: [{ status: 400, body: { ok: false, description: "Bad Request: can't parse entities" } }],
+  });
+  const body = "Something new from Garmin\n\nPasswort: made-up-code\n";
+  await worker.email(emailMessage(rawMail({ body })), { ...ENV, MAPSHARE_PASSWORD: "made-up-code" }, {}, tg.impl);
+  assert.equal(tg.calls.length, 2);
+  for (const c of tg.calls) {
+    assert.match(c.payload.text, /Passwort: •••/);
+    assert.doesNotMatch(c.payload.text, /made-up-code/);
+  }
 });

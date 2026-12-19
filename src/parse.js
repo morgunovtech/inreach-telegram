@@ -15,7 +15,20 @@
 // leans on what does not change — the reply link and the two numbers — and
 // reads the labels in English and Russian only as a first choice.
 
-// Garmin's lines always come after the typed text, so every anchor is taken
+// A MapShare invitation (Tracking → Share With on the device) is another mail:
+// no reply link, no position, and the map's access code in plain text.
+//
+//   <Name> is sharing their location at the MapShare website:  https://share.garmin.com/<map>
+//
+//   Password: <access code>
+//
+//   <the text typed for the invitation>
+//
+//   Do not reply directly to this message.
+//
+//   To learn more about MapShare and the inReach two-way satellite ...
+
+// In a message mail Garmin's lines always come after the typed text, so every anchor is taken
 // from the end: the last reply link, the last pair of numbers. A link, a pair
 // of coordinates or a "Do not reply…" typed into the message itself stays part
 // of the message and never moves the pin or the reply link.
@@ -25,7 +38,13 @@ const BARE_PAIR = /(-?\d{1,2}\.\d{4,})\s*,?\s+(-?\d{1,3}\.\d{4,})/g;
 // today, explore.garmin.com/textmessage links on older accounts.
 const REPLY_LINK =
   /https:\/\/(?:inreachlink\.com\/[A-Za-z0-9_-]+|(?:[a-z]+\.)?explore\.garmin\.com\/textmessage\/txtmsg\?[A-Za-z0-9=&%._-]+)/g;
-const BOILERPLATE = /^(View the location|Do not reply|This message was sent|Посмотреть|Не отвечайте|Это сообщение)/i;
+const BOILERPLATE =
+  /^(View the location|Do not reply|This message was sent|To learn more about (?:MapShare|(?:the )?inReach)|Посмотреть|Не отвечайте|Это сообщение)/i;
+// The invitation's first line: the brand name and the link stay the same in
+// every language, the words around them may not.
+const INVITE = /^\s*[^\n]{0,200}MapShare[^\n]{0,200}:\s*(?:https:\/\/share\.garmin\.com\/[\w-]+\s*)+/i;
+const INVITE_PASSWORD = /^\s*(?:Password|Access code|Пароль|Код доступа):[^\n]*/i;
+const INVITE_NAME = /^\s*(.{1,64}?) is sharing /i;
 const SUBJECT_NAME = /(?:inReach message from|from|от)\s+(.+)$/i;
 const TEXT_LIMIT = 2000;
 
@@ -34,6 +53,9 @@ export function parseInreach(body, subject = "") {
   const lines = text.split("\n");
 
   const reply = lastMatch(text, REPLY_LINK);
+  const invite = reply ? null : INVITE.exec(text);
+  if (invite) return parseInvite(lines, invite[0], subject);
+
   const replyUrl = reply ? reply[0] : null;
   // Garmin's block starts at the line that introduces the reply link.
   let metaLine = -1;
@@ -54,7 +76,33 @@ export function parseInreach(body, subject = "") {
     lon: coords ? coords.lon : null,
     replyUrl,
     name: senderName(subject),
+    invite: false,
   };
+}
+
+// Only the typed text is kept: the group has the live location, so it needs
+// neither the map's link nor its access code. Numbers in the text are text,
+// not a position.
+function parseInvite(lines, head, subject) {
+  const rest = lines.slice(0, boilerplateStart(lines)).join("\n").slice(head.length);
+  const name = INVITE_NAME.exec(head);
+  return {
+    message: rest.replace(INVITE_PASSWORD, "").trim().slice(0, TEXT_LIMIT),
+    lat: null,
+    lon: null,
+    replyUrl: null,
+    name: name ? name[1].trim() : senderName(subject),
+    invite: true,
+  };
+}
+
+// The map's access code never reaches the chat, whatever mail carries it: the
+// wording of a mail may change, the code itself is known to the Worker.
+export function hideSecret(text, secret) {
+  const code = String(secret || "").trim();
+  if (!code) return text;
+  const literal = code.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  return text.replace(new RegExp(String.raw`(?<![\p{L}\p{N}])${literal}(?![\p{L}\p{N}])`, "gu"), "•••");
 }
 
 export function findCoordinates(text) {
