@@ -20,12 +20,20 @@ export function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// https://evil.example/x → hxxps://evil[.]example/x
+// Telegram makes a link of a host without a scheme too («evil.com/x»,
+// «someone@evil.com»): labels with a dot before a last one of letters.
+// Numbers («3.5», «18.00») and a sentence's dot before a space stay as they are.
+const BARE_HOST = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}][\p{L}\p{N}-]*\.)+\p{L}{2,}/gu;
+
+// https://evil.example/x → hxxps://evil[.]example/x; evil.com/x → evil[.]com/x
 export function defang(s) {
   // Direction marks go first: inside a scheme they would hide it from the match.
-  return String(s ?? "").replace(BIDI, "").replace(/\b(http)(s?):\/\/([^\s/]+)/gi, (_, h, s2, host) => {
-    return `hxxp${s2}://${host.replace(/\./g, "[.]")}`;
-  });
+  return String(s ?? "")
+    .replace(BIDI, "")
+    .replace(/\b(http)(s?):\/\/([^\s/]+)/gi, (_, h, s2, host) => {
+      return `hxxp${s2}://${host.replace(/\./g, "[.]")}`;
+    })
+    .replace(BARE_HOST, (host) => host.replace(/\./g, "[.]"));
 }
 
 export function formatTime(date, timeZone, lang = "ru") {

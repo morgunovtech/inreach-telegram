@@ -1,4 +1,5 @@
-// The month's spending, estimated from the MapShare feed. The plan renews on
+// The month's spending, estimated from the MapShare feed (track points) and
+// the mail the Worker delivered (messages and check-ins). The plan renews on
 // the 1st; the month here is the UTC month, so a point sent in the first hours
 // of the 1st local time can land in the previous month. Garmin's bill is the
 // truth: the message says so. Its words are in the chat's language
