@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import { buttons } from "../src/bot.js";
 import { HEARD_KEY, STATE_KEY, runCron } from "../src/scheduled.js";
-import { trackLimit } from "../src/track.js";
+import { trackLimit, trackStatus } from "../src/track.js";
 import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
 
 let logs;
@@ -383,4 +383,12 @@ test("every screen of the track's alarm, in English", async () => {
   assert.equal(all.length, 3);
   for (const text of all) assert.doesNotMatch(text, /[Ѐ-ӿ]/);
   assert.match(all[0], /^🔴 <b>No signal from the inReach/);
+});
+
+test("the status names an alarm that is due but has not reached the group", () => {
+  const at = Date.UTC(2026, 11, 13, 5, 0);
+  const state = { tracking: { on: true, time: at }, contact: { time: at } };
+  const env = { TIME_ZONE: "Asia/Tashkent", TRACK_SILENCE_HOURS: "5" };
+  assert.match(trackStatus(state, env, at + 4 * 3600_000), /до 13 дек\.?, 15:00, я напишу группе/);
+  assert.match(trackStatus(state, env, at + 5 * 3600_000), /не было до 13 дек\.?, 15:00\. Группа об этом ещё не знает/);
 });

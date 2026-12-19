@@ -271,6 +271,7 @@ async function startLive(state, point, env, fetchImpl, silent) {
       fetchImpl,
     );
     state.live = { messageId: sent.message_id, time: point.time };
+    state.pinNext = sent.message_id;
     state.restartSince = null;
     console.log(silent ? "live: restarted" : "live: started");
     return true;
@@ -282,11 +283,13 @@ async function startLive(state, point, env, fetchImpl, silent) {
 
 // The newest trip's live location is pinned, silently; the one before it is
 // unpinned only then, so the last trip stays at hand until the next one.
-// `livePins`: the live locations this Worker has pinned.
+// `livePins`: the live locations this Worker has pinned; `pinNext`: the one to
+// pin. It outlives `live`, so a pin or an unpin that failed is tried again
+// after the trip too.
 async function pinLive(state, env, fetchImpl) {
-  const id = state.live?.messageId;
+  const id = state.live?.messageId || state.pinNext;
   if (!id) return;
-  const pins = state.livePins || [];
+  const pins = [...(state.livePins || [])];
   if (!pins.includes(id)) {
     try {
       await call(
@@ -298,6 +301,8 @@ async function pinLive(state, env, fetchImpl) {
     } catch (err) {
       // The bot needs the «Pin messages» right in the group.
       console.log(`live: pin failed (${err.message})`);
+      // Deleted in the group after the trip: nothing left to pin.
+      if (!state.live && /not found/i.test(err.description || "")) state.pinNext = null;
       return;
     }
     pins.push(id);

@@ -15,9 +15,12 @@
 //   mark     — an event with «In Emergency»
 //   clear    — an event without it, once the mark has been seen
 //   canceled — «Emergency canceled»
-// plus `from` (older events are ignored), `since` (when this SOS began),
+// plus `from` (older events are ignored), `since` (when this SOS began), `end`
+// (the first clear after its last sign: a sign that comes late but is older
+// than that belongs to the same SOS),
 // `told` (the stage the group has heard of), `toldEnd` and `toldMark` (up to
-// when the end it has heard of covers the events and the marks). Times only: the position is state.contact.
+// when the end it has heard of covers the events and the marks). Times only:
+// the position is state.contact.
 
 import { langOf, t } from "./i18n.js";
 import { lastPlace, rescueLines } from "./plan.js";
@@ -58,7 +61,15 @@ export function noteSos(state, events, now) {
       newest("clear", e.time);
     }
   }
+  noteEnd(s, events || []);
   noteSince(s, events || []);
+}
+
+function noteEnd(s, events) {
+  const clears = events.filter((e) => !isCancel(e) && !isDeclared(e) && !e.emergency).map((e) => e.time);
+  const after = [...clears, s.end || 0, s.clear || 0].filter((time) => time > lastSign(s));
+  if (s.mark && after.length) s.end = Math.min(...after);
+  else delete s.end;
 }
 
 const isActive = (s) =>
@@ -73,12 +84,13 @@ function noteSince(s, events) {
     : [s.toldEnd || 0, canceled];
   const marksAfter = Math.max(after, s.toldMark || 0, isActive(s) && canceled ? canceled + LINGER : 0);
   const within = (time, bound = after) => time > Math.max(bound, s.from) && time <= until;
-  const first = (seen, known, bound) => {
-    const times = [...events.filter(seen).map((e) => e.time), known || 0].filter((time) => within(time, bound));
-    return times.length ? Math.min(...times) : null;
-  };
-  const since =
-    first(isDeclared, s.declared, after) ?? first((e) => e.emergency && !isCancel(e), s.mark, marksAfter);
+  const times = (seen, known, bound) =>
+    [...events.filter(seen).map((e) => e.time), known || 0].filter((time) => within(time, bound));
+  const signs = [
+    ...times(isDeclared, s.declared, after),
+    ...times((e) => e.emergency && !isCancel(e), s.mark, marksAfter),
+  ];
+  const since = signs.length ? Math.min(...signs) : null;
   if (since !== null) s.since = s.since && within(s.since) ? Math.min(s.since, since) : since;
 }
 
@@ -108,7 +120,7 @@ export function watchSos(state, env) {
   if (now === "gone") over = t(lang, "sosGone", time(s.clear), since);
   if (now === "canceled") over = t(lang, "sosCanceled", time(s.canceled), since);
   s.told = now;
-  if (now === "gone") s.toldEnd = s.toldMark = lastSign(s);
+  if (now === "gone") s.toldEnd = s.toldMark = s.end;
   if (now === "canceled") {
     s.toldEnd = s.canceled;
     s.toldMark = s.canceled + LINGER;

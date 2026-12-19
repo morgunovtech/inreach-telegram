@@ -217,6 +217,29 @@ test("a second SOS seen only by its mark: told with its own time, both open and 
   }
 });
 
+test("a confirmation that comes late does not reopen an SOS the group knows is gone", async () => {
+  const w = setup();
+  w.feed = [point("1", T0, SOS), point("2", T0 + 20 * MIN)];
+  await w.run(T0 + 25 * MIN);
+  assert.equal(w.group().length, 1);
+  w.feed.push(ev("3", T0 + 5 * MIN, "Emergency confirmed.", SOS), point("4", T0 + 30 * MIN));
+  await w.run(T0 + 35 * MIN);
+  await w.run(T0 + 40 * MIN);
+  assert.equal(w.group().length, 1);
+  // A new press is told.
+  w.feed.push(ev("5", T0 + 50 * MIN, START, SOS));
+  await w.run(T0 + 55 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /^🔴.* Сигнал подан 13 дек\.?, 10:50/);
+});
+
+test("an SOS begins at its first sign, be it the mark or the event", async () => {
+  const w = setup();
+  w.feed = [point("1", T0, SOS), ev("2", T0 + 5 * MIN, "Emergency confirmed.", SOS)];
+  await w.run(T0 + 10 * MIN);
+  assert.match(w.group()[0].text, /Сигнал подан 13 дек\.?, 10:00/);
+});
+
 const orders = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r])));
 
 test("whatever the order the events reach the feed in, the group ends up knowing the truth", async () => {

@@ -58,7 +58,9 @@ export function trackStatus(state, env, now) {
   const lang = langOf(env, state);
   if (s.alerted) return t(lang, s.alerted === "blind" ? "trackStatusBlind" : "trackStatusTold");
   const due = lastHeard(state) + limit;
-  return due > now ? t(lang, "trackArmed", esc(formatTime(new Date(due), env.TIME_ZONE || "UTC", lang))) : "";
+  // Overdue and not told: the alert goes out in a moment, waits for the feed,
+  // or Telegram did not take it.
+  return t(lang, due > now ? "trackArmed" : "trackOverdue", esc(formatTime(new Date(due), env.TIME_ZONE || "UTC", lang)));
 }
 
 // One step of the alarm; returns the messages to post to the group. `planBack`:

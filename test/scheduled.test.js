@@ -170,6 +170,46 @@ test("a failed edit starts a new live location, silently", async () => {
   assert.match(logs.join("\n"), /live: restarted/);
 });
 
+test("a pin and an unpin that failed are tried again after the trip has ended", async () => {
+  const fail = { status: 502, body: { ok: false, description: "Bad Gateway" } };
+  const gone = { status: 400, body: { ok: false, description: "Bad Request: message to unpin not found" } };
+  const kv = fakeKV({ [STATE_KEY]: JSON.stringify({ month: "2026-12", fullAt: T0, ids: {}, livePins: [50] }) });
+  const env = cronEnv(kv);
+  const w = world({ unpinChatMessage: [fail, gone] });
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  assert.deepEqual(state(kv).livePins, [50, 100]);
+  w.reset();
+  w.feed.push(placemark({ id: "2", when: iso(T0 + 3 * MIN), event: "Tracking turned off from device." }));
+  await runCron(env, T0 + 5 * MIN, w.impl);
+  assert.equal(state(kv).live, null);
+  assert.deepEqual(w.sent("unpinChatMessage").map((c) => c.payload.message_id), [50]);
+  assert.deepEqual(state(kv).livePins, [100]);
+  w.reset();
+  await runCron(env, T0 + 10 * MIN, w.impl);
+  assert.deepEqual(w.methods().filter((m) => /pin/i.test(m)), []);
+});
+
+test("a live location that could not be pinned in time is pinned after the trip, unless it was deleted", async () => {
+  for (const [second, next] of [[undefined, 100], ["Bad Request: message to pin not found", null]]) {
+    const no = (description) => ({ status: 400, body: { ok: false, description } });
+    const pins = [no("Bad Request: not enough rights"), { status: 200, body: { ok: true, result: true } }];
+    if (second) pins.push(no(second));
+    const kv = fakeKV();
+    const env = cronEnv(kv);
+    const w = world({ pinChatMessage: pins });
+    w.feed = [track("1", T0 - 2 * MIN)];
+    await runCron(env, T0, w.impl);
+    assert.equal(state(kv).livePins, undefined);
+    w.reset();
+    w.feed.push(placemark({ id: "2", when: iso(T0 + 3 * MIN), event: "Tracking turned off from device." }));
+    await runCron(env, T0 + 5 * MIN, w.impl);
+    assert.equal(w.sent("pinChatMessage")[0].payload.message_id, 100);
+    assert.equal(state(kv).pinNext, next);
+    assert.deepEqual(state(kv).livePins, second ? undefined : [100]);
+  }
+});
+
 test("«message is not modified» counts as moved", async () => {
   const kv = fakeKV();
   const env = cronEnv(kv);
