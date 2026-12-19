@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 — 2026-12-19
+
+- An SOS seen in the MapShare feed goes to the group: one loud message with the last position, the number to call and a text for the rescuers, and one more when it is cancelled. It is a best effort: Garmin says that messages sent in SOS mode are omitted from ordinary feeds. The live location now follows points sent during an SOS too.
+- Every loud alarm (SOS, the track, the plan) names the number to call, `RESCUE_PHONE` (112), and has a ready text with the position to read out.
+- An alarm when the track goes silent, without a plan: tracking is on and no track point, message or check-in came for `TRACK_SILENCE_HOURS` (5, `0` turns it off), so the group gets one loud message with the last signal, the last position and what to do, and one more when a signal comes. «Tracking turned off» from the device or «✅ I'm back» ends it. While the MapShare feed does not answer, a quiet «cannot check» is posted instead. A trip that ended before the update raises nothing. «📍 Status» says when the alarm is due.
+- A new trip's live location is pinned in the group, silently; the previous trip's one is unpinned then. The spending estimate stays pinned.
+- The feed is read back over an outage and over the start of a month, so a «tracking turned off» sent then is not missed.
+- A MapShare invitation: a reply link typed into it no longer turns its parsing off and lets the access code through; a typed «Do not reply until tomorrow» is kept; the code is hidden also under a full-width colon and on the line after its label.
+- The access code set in `MAPSHARE_PASSWORD` is hidden inside a longer word too. A check-in whose text contains it is still counted as free.
+
 ## 1.2.1 — 2026-12-19
 
 - A MapShare invitation (*Tracking → Share With* on the device) no longer reaches the group as Garmin wrote it, with the map's link and its access code. The card has the sender's name, the typed text, the time and, while a live location is running, a line that points to it; «no coordinates in the mail» is not said, because an invitation never has them.

@@ -45,7 +45,13 @@ export default {
     const date = mail.date ? new Date(mail.date) : new Date();
     const { lang, live } = await readChat(env);
     const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live }, env, fetchImpl);
-    if (env.STATE) await recordMail(env, date, parsed);
+    if (env.STATE) {
+      // Read from the text as it came: with the access code hidden, a check-in
+      // text that contains it would no longer match. An invitation is a paid
+      // message even when its text reads like a check-in.
+      const typed = parseInreach(body).message;
+      await recordMail(env, date, parsed, !parsed.invite && isCheckinText(typed, checkinTexts(env)));
+    }
     console.log(
       `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}${parsed.invite ? " mapshare-invite" : ""}`,
     );
@@ -69,7 +75,7 @@ async function readChat(env) {
 // plan's silence watch, and the month's count of messages and check-ins for
 // the estimate (the MapShare feed does not see mail). A failure here must not
 // throw: Garmin would deliver the mail, and the text, again.
-async function recordMail(env, date, parsed) {
+async function recordMail(env, date, parsed, checkin) {
   try {
     await env.STATE.put(HEARD_KEY, JSON.stringify({ time: date.getTime(), lat: parsed.lat, lon: parsed.lon }));
   } catch (err) {
@@ -78,8 +84,6 @@ async function recordMail(env, date, parsed) {
   try {
     const key = mailKey(date.getTime());
     const counts = JSON.parse((await env.STATE.get(key)) || "null") || { message: 0, checkin: 0 };
-    // An invitation is a paid message even when its text reads like a check-in.
-    const checkin = !parsed.invite && isCheckinText(parsed.message, checkinTexts(env));
     counts[checkin ? "checkin" : "message"] += 1;
     await env.STATE.put(key, JSON.stringify(counts));
   } catch (err) {

@@ -15,6 +15,7 @@
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
 import { PLAN_START, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
+import { disarm, trackStatus } from "./track.js";
 
 export const buttons = (lang) => ({
   plan: t(lang, "btnPlan"),
@@ -125,15 +126,42 @@ async function handle(state, env, now, msg, fetchImpl) {
   }
   const lang = langOf(env, state);
   const answer = (body) => reply(env, chat, body, lang, fetchImpl);
+  const tellBack = async (body) => {
+    try {
+      await toGroup(env, body, true, fetchImpl);
+      return true;
+    } catch (err) {
+      console.log(`back: not sent to the group (${err.message})`);
+      return false;
+    }
+  };
 
   if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
   if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
-  if (is(text, "btnStatus", "/status")) return answer(formatStatus(state.plan, state.contact, now, tz, lang));
+  if (is(text, "btnStatus", "/status")) {
+    const track = trackStatus(state, env, now);
+    return answer(formatStatus(state.plan, state.contact, now, tz, lang) + (track && `\n\n${track}`));
+  }
   if (is(text, "btnBack", "/back")) {
-    if (!state.plan) return answer(t(lang, "noPlanToClose"));
-    const name = state.plan.name;
+    // Back home with the track still on, or the device switched off without
+    // Stop Tracking: the track's alarm is quiet until the next point. The
+    // group hears first: if Telegram refuses, nothing is closed, and the
+    // button works again.
+    if (!state.plan) {
+      if (!state.tracking?.alerted) {
+        const armed = Boolean(state.tracking?.on);
+        disarm(state, now);
+        return answer(t(lang, armed ? "trackDisarmed" : "noPlanToClose"));
+      }
+      const who = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
+      if (!(await tellBack(t(lang, "groupBackTrack", esc(who))))) return answer(t(lang, "backNotSent"));
+      disarm(state, now);
+      console.log("track: closed by the owner");
+      return answer(t(lang, "trackClosedToOwner"));
+    }
+    if (!(await tellBack(t(lang, "groupBack", esc(state.plan.name))))) return answer(t(lang, "backNotSent"));
     state.plan = null;
-    await toGroup(env, t(lang, "groupBack", esc(name)), true, fetchImpl);
+    disarm(state, now);
     console.log("plan: closed by the owner");
     return answer(t(lang, "closedToOwner"));
   }
