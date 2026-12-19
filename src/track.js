@@ -38,6 +38,7 @@ export function noteTracking(state, events, now) {
     if (!says || e.time < s.time || (e.time === s.time && says === "on")) continue;
     s.on = says === "on";
     s.time = e.time;
+    delete s.gaveUp;
   }
 }
 

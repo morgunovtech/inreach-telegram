@@ -229,7 +229,7 @@ test("the code under a full-width colon or on the next line is hidden too", () =
 test("a reply link typed on its own line does not open an invitation in another language", () => {
   const head = "Test Hiker teilt den Standort auf MapShare:";
   for (const label of ["Passwort:", "Пароль:", "Code :"]) {
-    for (const typed of ["https://inreachlink.com/Old123", "Früher:\nhttps://inreachlink.com/Old123"]) {
+    for (const typed of ["https://inreachlink.com/Old123", "Früher:\nhttps://inreachlink.com/Old123", "https://inreachlink.com/Old123\nLat 41.5 Lon 69.2"]) {
       const p = parseInreach(
         BODY_INVITE.replace("Test Hiker is sharing their location at the MapShare website:", head)
           .replace("Password:", label)

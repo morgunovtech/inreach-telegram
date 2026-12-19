@@ -88,19 +88,23 @@ export function parseInreach(body, subject = "", secret = "") {
 // text mentions the map only when the link stands in Garmin's own block: alone
 // on its line, and followed by the position or, without a GPS fix, introduced
 // by a line with a colon. A link typed into an invitation must not make it a
-// message: the map's link and its access code would reach the chat. So in
-// doubt, above all with a «label: value» right after the head, it is an
-// invitation.
+// message: the map's link and its access code would reach the chat. So a
+// password line makes it an invitation, and a «label: value» right after the
+// head asks for the whole of Garmin's block, the position in a paragraph of its
+// own included.
 function isMessage(text, reply, head) {
   const tail = text.slice(head.length);
-  const english = INVITE_NAME.test(head);
-  if (english && INVITE_PASSWORD.test(tail)) return false;
+  if (INVITE_PASSWORD.test(tail)) return false;
   const start = text.lastIndexOf("\n", reply.index) + 1;
   if (text.slice(start).split("\n", 1)[0].trim() !== reply[0]) return false;
-  if (lastMatch(text.slice(reply.index), LABELED)) return true;
+  const introduced = /[:：]$/.test(text.slice(0, start).trimEnd());
+  const after = text.slice(reply.index + reply[0].length);
+  const position = lastMatch(after, LABELED);
   const label = INVITE_LABELED.exec(tail);
-  if (english || (label && !label[0].includes(reply[0]))) return false;
-  return /[:：]$/.test(text.slice(0, start).trimEnd());
+  if (INVITE_NAME.test(head) || (label && !label[0].includes(reply[0]))) {
+    return introduced && Boolean(position) && /\n\s*\n/.test(after.slice(0, position.index));
+  }
+  return introduced || Boolean(position);
 }
 
 // Hidden first, cut second: a cut through the code would leave its start.

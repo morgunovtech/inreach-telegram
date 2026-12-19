@@ -274,10 +274,14 @@ test("«✅ Вернулся» that did not reach the group closes nothing and w
     await w.run(T0 + 5 * HOUR);
     assert.equal(w.group().length, 1);
     const { impl } = w.telegram;
-    w.telegram.impl = async () => new Response(JSON.stringify({ ok: false, description: "x" }), { status: 429 });
+    w.telegram.impl = async (url, init) =>
+      JSON.parse(init.body).chat_id === OWNER
+        ? impl(url, init)
+        : new Response(JSON.stringify({ ok: false, description: "x" }), { status: 429 });
     w.says(buttons("ru").back);
     await w.run(T0 + 5 * HOUR + MIN);
     assert.equal(w.state().tracking.on, true);
+    assert.match(w.owner()[0].text, /^⚠️ Группа не получила/);
     w.telegram.impl = impl;
     w.says(buttons("ru").back, 2);
     await w.run(T0 + 5 * HOUR + 2 * MIN);
@@ -343,6 +347,21 @@ test("a signal more than a week after the alarm is still posted", async () => {
   await w.run(T0 + 9 * 24 * HOUR + 5 * MIN);
   assert.equal(w.group().length, 2);
   assert.match(w.group()[1].text, /^✅ <b>Сигнал с inReach снова есть/);
+});
+
+test("after a week the watch gave up; the next trip's late «off» still closes its alarm", async () => {
+  const w = setup({ plan: plan({ every: 2 * HOUR, deadline: T0 + 30 * 24 * HOUR }) });
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 5 * HOUR); // the plan's alert
+  const T1 = T0 + 8 * 24 * HOUR;
+  w.feed = [];
+  await w.run(T1);
+  assert.equal(w.state().tracking.gaveUp, true);
+  w.feed = [point("2", T1 + HOUR)];
+  await w.run(T1 + HOUR + 5 * MIN);
+  assert.equal(w.state().tracking.gaveUp, undefined);
+  assert.equal(w.state().tracking.on, true);
 });
 
 test("a silence nobody could report for a week ends quietly", async () => {

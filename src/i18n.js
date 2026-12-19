@@ -129,6 +129,7 @@ const ru = {
   trackStatusTold: "Трек включён, но прибор давно молчит. Группа уже знает.",
   trackStatusBlind: "Трек включён, но карта Garmin мне не отвечает, и новых точек я не вижу. Группа уже знает.",
   trackDisarmed: "Понял. По этому треку тревоги не будет, пока не придёт новая точка.",
+  backNotSent: "⚠️ Группа не получила, что вы вернулись: Telegram не принял сообщение. Нажмите «✅ Вернулся» ещё раз через минуту.",
   trackClosedToOwner: "Тревога снята, группа знает.",
   groupBackTrack: (name) => `✅ <b>${name} на связи.</b> Тревога по треку снята.`,
 
@@ -236,6 +237,7 @@ const en = {
   trackStatusTold: "Tracking is on, but the device has been silent for a long time. The group already knows.",
   trackStatusBlind: "Tracking is on, but Garmin's map does not answer me, so I see no new points. The group already knows.",
   trackDisarmed: "Got it. No alarm for this track until a new point comes.",
+  backNotSent: "⚠️ The group did not get the news that you are back: Telegram refused the message. Press «✅ I'm back» again in a minute.",
   trackClosedToOwner: "Alarm cleared; the group knows.",
   groupBackTrack: (name) => `✅ <b>${name} is in touch.</b> The track alarm is cleared.`,
 

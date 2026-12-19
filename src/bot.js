@@ -126,6 +126,15 @@ async function handle(state, env, now, msg, fetchImpl) {
   }
   const lang = langOf(env, state);
   const answer = (body) => reply(env, chat, body, lang, fetchImpl);
+  const tellBack = async (body) => {
+    try {
+      await toGroup(env, body, true, fetchImpl);
+      return true;
+    } catch (err) {
+      console.log(`back: not sent to the group (${err.message})`);
+      return false;
+    }
+  };
 
   if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
   if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
@@ -145,12 +154,12 @@ async function handle(state, env, now, msg, fetchImpl) {
         return answer(t(lang, armed ? "trackDisarmed" : "noPlanToClose"));
       }
       const who = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
-      await toGroup(env, t(lang, "groupBackTrack", esc(who)), true, fetchImpl);
+      if (!(await tellBack(t(lang, "groupBackTrack", esc(who))))) return answer(t(lang, "backNotSent"));
       disarm(state, now);
       console.log("track: closed by the owner");
       return answer(t(lang, "trackClosedToOwner"));
     }
-    await toGroup(env, t(lang, "groupBack", esc(state.plan.name)), true, fetchImpl);
+    if (!(await tellBack(t(lang, "groupBack", esc(state.plan.name))))) return answer(t(lang, "backNotSent"));
     state.plan = null;
     disarm(state, now);
     console.log("plan: closed by the owner");
