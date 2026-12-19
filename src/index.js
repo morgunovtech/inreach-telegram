@@ -41,27 +41,28 @@ export default {
     }
 
     const body = mail.text || htmlToText(mail.html || "");
-    const parsed = parseInreach(body, mail.subject || "");
+    const parsed = parseInreach(body, mail.subject || "", env.MAPSHARE_PASSWORD);
     const date = mail.date ? new Date(mail.date) : new Date();
-    const lang = await readLang(env);
-    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang }, env, fetchImpl);
+    const { lang, live } = await readChat(env);
+    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live }, env, fetchImpl);
     if (env.STATE) await recordMail(env, date, parsed);
     console.log(
-      `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}`,
+      `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}${parsed.invite ? " mapshare-invite" : ""}`,
     );
   },
 };
 
-// The chat's language is kept in the cron's state. Reading it must not throw
-// either: the message goes out in the default language instead.
-async function readLang(env) {
-  if (!env.STATE) return langOf(env, null);
+// The chat's language, and whether a live location is running there, are kept
+// in the cron's state. Reading it must not throw either: the message goes out
+// in the default language and without the live location's line instead.
+async function readChat(env) {
+  let state = null;
   try {
-    return langOf(env, await loadState(env.STATE));
+    if (env.STATE) state = await loadState(env.STATE);
   } catch (err) {
     console.log(`lang: not read (${err.message})`);
-    return langOf(env, null);
   }
+  return { lang: langOf(env, state), live: Boolean(state?.live) };
 }
 
 // What the cron needs from a delivered mail: a sign of life for the trip
@@ -77,7 +78,9 @@ async function recordMail(env, date, parsed) {
   try {
     const key = mailKey(date.getTime());
     const counts = JSON.parse((await env.STATE.get(key)) || "null") || { message: 0, checkin: 0 };
-    counts[isCheckinText(parsed.message, checkinTexts(env)) ? "checkin" : "message"] += 1;
+    // An invitation is a paid message even when its text reads like a check-in.
+    const checkin = !parsed.invite && isCheckinText(parsed.message, checkinTexts(env));
+    counts[checkin ? "checkin" : "message"] += 1;
     await env.STATE.put(key, JSON.stringify(counts));
   } catch (err) {
     console.log(`mail count: not saved (${err.message})`);

@@ -254,6 +254,14 @@ test("a device message in English", () => {
   assert.match(full, /<a href="https:\/\/inreachlink\.com\/AbC123x">Reply to the device<\/a> \(Garmin's page\)/);
   assert.match(bare, /No text, only the place/);
   assert.match(bare, /No coordinates in the mail/);
+  const invite = formatMessage(
+    { message: "", lat: null, lon: null, replyUrl: null, name: "Test Hiker", invite: true },
+    { ...when, live: true },
+  );
+  noCyrillic(invite, "an invitation");
+  assert.match(invite, /A MapShare invitation, no text/);
+  assert.match(invite, /see the live location in this chat/);
+  assert.doesNotMatch(invite, /No coordinates/);
 });
 
 test("the spending estimate in English", () => {

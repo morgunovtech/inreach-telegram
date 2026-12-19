@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 — 2026-12-19
+
+- A MapShare invitation (*Tracking → Share With* on the device) no longer reaches the group as Garmin wrote it, with the map's link and its access code. The card has the sender's name, the typed text, the time and, while a live location is running, a line that points to it; «no coordinates in the mail» is not said, because an invitation never has them.
+- The access code set in `MAPSHARE_PASSWORD` is replaced with `•••` in the text and the sender's name of any mail, so a mail of an unknown shape does not show it either.
+- Garmin's closing paragraph «To learn more about MapShare…» is cut like its other closing lines.
+- An invitation is counted as a paid message, also when its text is one of the check-in texts. The log line gains `mapshare-invite`.
+
 ## 1.2.0 — 2026-12-14
 
 - English. Everything the bot says — its private chat and buttons (🧭 Plan, ✅ I'm back, 📍 Status), the plan and the silence alerts in the group, the device messages, the pinned estimate — is in English or Russian, from one dictionary, `src/i18n.js`, with the same keys in both; a test renders every English text and fails on the first Cyrillic letter. The Russian texts are unchanged; the Russian help gains one line, «🌐 English: /lang».

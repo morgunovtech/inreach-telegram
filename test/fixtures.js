@@ -18,6 +18,21 @@ export const BODY_EN = [
   "",
 ].join("\n");
 
+// A MapShare invitation (Tracking → Share With), shaped like the real one of
+// 2026-12-19; the map, the code and the text are made up.
+export const BODY_INVITE = [
+  "Test Hiker is sharing their location at the MapShare website:  https://share.garmin.com/TESTMAP",
+  "",
+  "Password: made-up-code",
+  "",
+  "Выхожу на маршрут!",
+  "",
+  "Do not reply directly to this message.",
+  "",
+  "To learn more about MapShare and the inReach two-way satellite communicator, visit http://explore.garmin.com/inreach.",
+  "",
+].join("\n");
+
 export function rawMail({
   from = "no.reply.inreach@garmin.com",
   auth = [CF_AUTH_PASS],

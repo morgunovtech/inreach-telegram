@@ -48,10 +48,10 @@ export function mapLinks(lat, lon, lang = "ru") {
   ];
 }
 
-export function formatMessage(parsed, { date, timeZone, lang = "ru" }) {
+export function formatMessage(parsed, { date, timeZone, lang = "ru", live = false }) {
   const out = [];
   out.push(`<b>inReach${parsed.name ? ` · ${esc(defang(parsed.name))}` : ""}</b>`);
-  out.push(parsed.message ? `<blockquote>${esc(defang(parsed.message))}</blockquote>` : t(lang, "noText"));
+  out.push(parsed.message ? `<blockquote>${esc(defang(parsed.message))}</blockquote>` : t(lang, parsed.invite ? "inviteNoText" : "noText"));
   out.push(t(lang, "sent", esc(formatTime(date, timeZone, lang))));
   if (parsed.lat !== null && parsed.lon !== null) {
     const lat = parsed.lat.toFixed(5);
@@ -62,8 +62,11 @@ export function formatMessage(parsed, { date, timeZone, lang = "ru" }) {
         .map(([name, url]) => `<a href="${esc(url)}">${name}</a>`)
         .join(" · "),
     );
-  } else {
+  } else if (!parsed.invite) {
     out.push(t(lang, "noCoords"));
+  } else if (live) {
+    // An invitation never has coordinates; the place is in the chat already.
+    out.push(t(lang, "seeLive"));
   }
   if (parsed.replyUrl) {
     out.push(`<a href="${esc(parsed.replyUrl)}">${t(lang, "replyLink")}</a> ${t(lang, "replyNote")}`);
@@ -98,9 +101,9 @@ export async function call(env, method, payload, fetchImpl = fetch) {
 // lets it through, Cloudflare answers Garmin with a temporary 4xx and Garmin
 // delivers the mail again later. A failed pin only logs — throwing then would
 // bring the text twice.
-export async function deliver(parsed, { date, timeZone, lang }, env, fetchImpl = fetch) {
+export async function deliver(parsed, { date, timeZone, lang, live }, env, fetchImpl = fetch) {
   const chatId = env.TELEGRAM_CHAT_ID;
-  const html = formatMessage(parsed, { date, timeZone, lang });
+  const html = formatMessage(parsed, { date, timeZone, lang, live });
   let sent;
   try {
     sent = await call(
