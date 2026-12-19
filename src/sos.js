@@ -16,8 +16,8 @@
 //   clear    — an event without it, once the mark has been seen
 //   canceled — «Emergency canceled»
 // plus `from` (older events are ignored), `since` (when this SOS began),
-// `told` (the stage the group has heard of) and `toldEnd` (up to when its end
-// covers the signs). Times only: the position is state.contact.
+// `told` (the stage the group has heard of), `toldEnd` and `toldMark` (up to
+// when the end it has heard of covers the events and the marks). Times only: the position is state.contact.
 
 import { langOf, t } from "./i18n.js";
 import { lastPlace, rescueLines } from "./plan.js";
@@ -71,13 +71,14 @@ function noteSince(s, events) {
   const [after, until] = isActive(s)
     ? [Math.max(canceled, s.toldEnd || 0), Infinity]
     : [s.toldEnd || 0, canceled];
-  const within = (time) => time > Math.max(after, s.from) && time <= until;
-  const first = (seen, known) => {
-    const times = [...events.filter(seen).map((e) => e.time), known || 0].filter(within);
+  const marksAfter = Math.max(after, s.toldMark || 0, isActive(s) && canceled ? canceled + LINGER : 0);
+  const within = (time, bound = after) => time > Math.max(bound, s.from) && time <= until;
+  const first = (seen, known, bound) => {
+    const times = [...events.filter(seen).map((e) => e.time), known || 0].filter((time) => within(time, bound));
     return times.length ? Math.min(...times) : null;
   };
   const since =
-    first(isDeclared, s.declared) ?? first((e) => e.emergency && !isCancel(e), s.mark);
+    first(isDeclared, s.declared, after) ?? first((e) => e.emergency && !isCancel(e), s.mark, marksAfter);
   if (since !== null) s.since = s.since && within(s.since) ? Math.min(s.since, since) : since;
 }
 
@@ -95,8 +96,8 @@ export function watchSos(state, env) {
   const s = state.sos;
   const now = stage(s);
   if (!now) return [];
-  const sign = now === "canceled" ? s.declared || 0 : lastSign(s);
-  if (now === s.told && (now === "sos" || sign <= s.toldEnd)) return [];
+  const newer = (s.declared || 0) > s.toldEnd || (s.mark || 0) > s.toldMark;
+  if (now === s.told && (now === "sos" || !newer)) return [];
   const tz = env.TIME_ZONE || "UTC";
   const lang = langOf(env, state);
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
@@ -107,8 +108,11 @@ export function watchSos(state, env) {
   if (now === "gone") over = t(lang, "sosGone", time(s.clear), since);
   if (now === "canceled") over = t(lang, "sosCanceled", time(s.canceled), since);
   s.told = now;
-  if (now === "gone") s.toldEnd = lastSign(s);
-  if (now === "canceled") s.toldEnd = s.canceled;
+  if (now === "gone") s.toldEnd = s.toldMark = lastSign(s);
+  if (now === "canceled") {
+    s.toldEnd = s.canceled;
+    s.toldMark = s.canceled + LINGER;
+  }
   const lines = whole
     ? [
         t(lang, "sos", since),

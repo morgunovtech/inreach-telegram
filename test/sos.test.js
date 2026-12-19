@@ -202,6 +202,21 @@ test("pressed and cancelled a second time between two reads: the second one is t
   assert.match(w.group()[1].text, /10:08\. Подан был 13 дек\.?, 10:06/);
 });
 
+test("a second SOS seen only by its mark: told with its own time, both open and already cancelled", async () => {
+  for (const cancelled of [true, false]) {
+    const w = setup();
+    w.feed = [ev("1", T0, START, SOS), ev("2", T0 + 20 * MIN, CANCEL, SOS), point("3", T0 + 21 * MIN, SOS)];
+    await w.run(T0 + 25 * MIN);
+    assert.equal(w.group().length, 1);
+    w.feed.push(point("4", T0 + 3 * HOUR, SOS));
+    if (cancelled) w.feed.push(ev("5", T0 + 3 * HOUR + 2 * MIN, CANCEL, SOS));
+    await w.run(T0 + 3 * HOUR + 5 * MIN);
+    await w.run(T0 + 3 * HOUR + 10 * MIN);
+    assert.equal(w.group().length, 2);
+    assert.match(w.group()[1].text, cancelled ? /^✅.* Подан был 13 дек\.?, 13:00\./ : /^🔴.* Сигнал подан 13 дек\.?, 13:00/);
+  }
+});
+
 const orders = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r])));
 
 test("whatever the order the events reach the feed in, the group ends up knowing the truth", async () => {
