@@ -225,3 +225,29 @@ test("the code under a full-width colon or on the next line is hidden too", () =
   }
   assert.equal(parseInreach(BODY_INVITE.replace("Password: made", "Password:\nmade")).message, "Выхожу на маршрут!");
 });
+
+test("a reply link typed on its own line does not open an invitation in another language", () => {
+  const head = "Test Hiker teilt den Standort auf MapShare:";
+  for (const label of ["Passwort:", "Пароль:", "Code :"]) {
+    for (const typed of ["https://inreachlink.com/Old123", "Früher:\nhttps://inreachlink.com/Old123"]) {
+      const p = parseInreach(
+        BODY_INVITE.replace("Test Hiker is sharing their location at the MapShare website:", head)
+          .replace("Password:", label)
+          .replace("Выхожу на маршрут!", typed),
+      );
+      assert.equal(p.invite, true);
+      assert.doesNotMatch(p.message, /made-up-code|share\.garmin/);
+      assert.ok(p.message.endsWith(typed));
+    }
+  }
+});
+
+test("a message that opens with the map's link stays a message, also without a GPS fix", () => {
+  const typed = "My MapShare: https://share.garmin.com/TESTMAP\nСбор: 15:00";
+  const p = parseInreach(BODY_EN.replace("На перевале, всё хорошо", typed));
+  assert.equal(p.invite, false);
+  assert.equal(p.lat, 42.123456);
+  const noFix = parseInreach("My MapShare: https://share.garmin.com/TESTMAP\n\nReply to Test:\nhttps://inreachlink.com/Abc\n");
+  assert.equal(noFix.invite, false);
+  assert.equal(noFix.replyUrl, "https://inreachlink.com/Abc");
+});

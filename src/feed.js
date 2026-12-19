@@ -35,8 +35,14 @@ export async function fetchFeed(env, fromMs, fetchImpl = fetch, toMs = undefined
   }
   const res = await fetchImpl(feedUrl(env.MAPSHARE_NAME, fromMs, toMs), { headers });
   if (!res.ok) throw new FeedError(res.status);
-  return parseKml(await res.text());
+  const body = await res.text();
+  // A sign-in or maintenance page with a 200, or a cut answer, is not «no new
+  // points»: the alarm would take it for the device's silence.
+  if (!isKml(body)) throw new Error("feed: HTTP 200, not a KML");
+  return parseKml(body);
 }
+
+const isKml = (body) => /<(?:\w+:)?kml\b/.test(body) && /(?:<\/(?:\w+:)?kml|<(?:\w+:)?kml\b[^<>]*\/)>\s*$/.test(body);
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 

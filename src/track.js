@@ -5,7 +5,8 @@
 //
 // state.tracking: { on, time } — the newest event that says whether tracking is
 // on, and its time; while the group has been told, also `alerted` («silence»,
-// or «blind»: the feed does not answer, so nobody can tell) and `quietSince`.
+// or «blind»: the feed does not answer, so nobody can tell) and `quietSince`;
+// `gaveUp`: the watch ended by itself after a week of silence.
 
 import { trackingState } from "./feed.js";
 import { langOf, t } from "./i18n.js";
@@ -40,20 +41,23 @@ export function noteTracking(state, events, now) {
   }
 }
 
-// The owner says they are back: quiet until the next track point. Returns
-// whether the group had been told about the silence.
+// The owner says they are back: quiet until the next track point.
 export function disarm(state, now) {
-  const told = Boolean(state.tracking?.alerted);
   state.tracking = { on: false, time: now };
-  return told;
 }
 
 const lastHeard = (state) => state.contact?.time || state.tracking.time;
 
-// When the alarm is due, or null when it is not armed.
-export function trackDue(state, env) {
+// The line of «📍 Status»: when the alarm is due, or what the group already
+// knows. Empty when it is not armed, or when the plan's alert says it all.
+export function trackStatus(state, env, now) {
   const limit = trackLimit(env, state.plan);
-  return limit && state.tracking?.on ? lastHeard(state) + limit : null;
+  const s = state.tracking;
+  if (!limit || !s?.on || state.plan?.alerted) return "";
+  const lang = langOf(env, state);
+  if (s.alerted) return t(lang, s.alerted === "blind" ? "trackStatusBlind" : "trackStatusTold");
+  const due = lastHeard(state) + limit;
+  return due > now ? t(lang, "trackArmed", esc(formatTime(new Date(due), env.TIME_ZONE || "UTC", lang))) : "";
 }
 
 // One step of the alarm; returns the messages to post to the group. `planBack`:
@@ -68,19 +72,25 @@ export function watchTrack(state, env, now, planBack = false) {
   const heard = lastHeard(state);
   const quiet = now - heard;
 
-  if (s.alerted && heard > s.quietSince && (quiet < limit || !s.on)) {
+  const signal = heard > s.quietSince;
+  if (s.alerted && (signal ? quiet < limit || !s.on : !s.on && !s.gaveUp)) {
     const blind = s.alerted === "blind";
-    const text = blind
-      ? t(lang, "trackSeenAgain", time(heard))
-      : t(lang, "trackBack", time(heard), formatDuration(heard - s.quietSince, lang));
+    let text = t(lang, "trackBack", time(heard), formatDuration(heard - s.quietSince, lang));
+    // «Tracking turned off» that came late and is older than the last signal.
+    if (!signal) text = t(lang, "trackWasOff", time(s.time));
+    // A mail says the device is alive, not that the feed answers again.
+    else if (blind && !state.feedDownSince) text = t(lang, "trackSeenAgain", time(heard));
     delete s.alerted;
     delete s.quietSince;
-    return planBack ? [] : [{ text, silent: blind, log: "track: contact is back" }];
+    delete s.gaveUp;
+    return planBack ? [] : [{ text, silent: blind, log: signal ? "track: contact is back" : "track: was turned off" }];
   }
   if (!s.on || quiet < limit) return [];
   if (quiet > GIVE_UP) {
     // Most likely switched off without Stop Tracking; the next point arms it.
-    state.tracking = { on: false, time: s.time };
+    // A group that was told still gets the message when a signal comes.
+    s.on = false;
+    s.gaveUp = true;
     return [];
   }
   // The plan's alert has already told the group about this silence.

@@ -34,6 +34,7 @@ function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg =
     if (url.startsWith("https://share.garmin.com/")) {
       w.feedCalls.push(url);
       if (typeof w.feed === "number") return new Response("", { status: w.feed });
+      if (typeof w.feed === "string") return new Response(w.feed, { status: 200 });
       return new Response(kml(w.feed), { status: 200 });
     }
     if (url.endsWith("/getUpdates")) {
@@ -252,6 +253,96 @@ test("a plan with rarer contact moves the alarm; 0 turns it off; the default is 
   await w.run(T0 + 5 * MIN);
   await w.run(T0 + 9 * HOUR);
   assert.deepEqual(w.group(), []);
+});
+
+test("«📍 Статус» after the alarm says that the group knows, not a time that has passed", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 5 * HOUR);
+  w.says(buttons("ru").status);
+  await w.run(T0 + 6 * HOUR);
+  assert.match(w.owner()[0].text, /прибор давно молчит\. Группа уже знает\.$/);
+  assert.doesNotMatch(w.owner()[0].text, /я напишу группе/);
+});
+
+test("«✅ Вернулся» that did not reach the group closes nothing and works again", async () => {
+  for (const extra of [{}, { plan: plan({ every: 2 * HOUR }) }]) {
+    const w = setup(extra);
+    w.feed = [point("1", T0)];
+    await w.run(T0 + 5 * MIN);
+    await w.run(T0 + 5 * HOUR);
+    assert.equal(w.group().length, 1);
+    const { impl } = w.telegram;
+    w.telegram.impl = async () => new Response(JSON.stringify({ ok: false, description: "x" }), { status: 429 });
+    w.says(buttons("ru").back);
+    await w.run(T0 + 5 * HOUR + MIN);
+    assert.equal(w.state().tracking.on, true);
+    w.telegram.impl = impl;
+    w.says(buttons("ru").back, 2);
+    await w.run(T0 + 5 * HOUR + 2 * MIN);
+    assert.equal(w.group().length, 2);
+    assert.match(w.group()[1].text, /^✅/);
+    assert.equal(w.state().tracking.on, false);
+    assert.ok(!w.state().plan);
+  }
+});
+
+test("a page instead of the feed is «cannot check», not the device's silence", async () => {
+  for (const page of ["<html><body>Sign in</body></html>", "", "<kml><Document><Placemark>"]) {
+    const w = setup();
+    w.feed = [point("1", T0)];
+    await w.run(T0 + 5 * MIN);
+    w.feed = page;
+    await w.run(T0 + 10 * MIN);
+    await w.run(T0 + 5 * HOUR);
+    assert.equal(w.group().length, 1);
+    assert.match(w.group()[0].text, /^⚠️/);
+    assert.match(logs.join("\n"), /feed: HTTP 200, not a KML/);
+  }
+});
+
+test("a mail while the feed is down: the signal is back, the track is not «seen again»", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  w.feed = 503;
+  await w.run(T0 + 10 * MIN);
+  await w.run(T0 + 5 * HOUR);
+  w.kv.store.set(HEARD_KEY, JSON.stringify({ time: T0 + 6 * HOUR, lat: null, lon: null }));
+  await w.run(T0 + 6 * HOUR + MIN);
+  assert.match(w.group()[1].text, /^✅ <b>Сигнал с inReach снова есть/);
+});
+
+test("«tracking turned off» older than the last mail closes what the group was told", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  w.feed = 503;
+  await w.run(T0 + 10 * MIN);
+  w.kv.store.set(HEARD_KEY, JSON.stringify({ time: T0 + 65 * MIN, lat: null, lon: null }));
+  await w.run(T0 + 7 * HOUR);
+  assert.match(w.group()[0].text, /^⚠️/);
+  w.feed = [off("2", T0 + HOUR)];
+  await w.run(T0 + 7 * HOUR + 5 * MIN);
+  assert.match(w.group()[1].text, /^✅ Трек inReach был выключен в 13 дек\.?, 11:00\. Тревога снята\.$/);
+  await w.run(T0 + 7 * HOUR + 10 * MIN);
+  assert.equal(w.group().length, 2);
+});
+
+test("a signal more than a week after the alarm is still posted", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 5 * HOUR);
+  w.feed = [];
+  await w.run(T0 + 8 * 24 * HOUR);
+  await w.run(T0 + 8 * 24 * HOUR + 5 * MIN);
+  assert.equal(w.group().length, 1);
+  w.feed = [point("2", T0 + 9 * 24 * HOUR)];
+  await w.run(T0 + 9 * 24 * HOUR + 5 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /^✅ <b>Сигнал с inReach снова есть/);
 });
 
 test("a silence nobody could report for a week ends quietly", async () => {

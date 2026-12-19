@@ -2,7 +2,7 @@
 
 Messages and positions from a Garmin inReach arrive in a private Telegram group, without the Garmin Messenger app or a phone: a Cloudflare Worker turns Garmin's mail into a Telegram message with a map pin, and adds a live location while tracking, a pinned spending estimate and an alarm when the device goes silent.
 
-**Status:** v1.2.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.3.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -65,7 +65,7 @@ The Worker answers no HTTP requests (`workers_dev = false`, no routes) and keeps
 
 Garmin's reply link (`inreachlink.com`) and the Google, Yandex and OpenStreetMap links are built into the message for people to open; the Worker never calls them.
 
-- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes` (plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | closed by the owner`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
+- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes` (plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
 - **What KV holds.** One key `state`: the newest point's time, the ids of the live location and the pinned messages, the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), the owner's Telegram id, the chat's language, the current plan, and whether tracking is on. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. No message text. It is written only when something changed (KV's free plan allows 1000 writes a day).
 - **Secrets** — the bot token, the group's id and the MapShare access code — are Worker secrets, never in the repository.
 
