@@ -67,21 +67,22 @@ test("the first tracking point opens one live location and the estimate is pinne
   w.feed = [track("1", T0 - 2 * MIN)];
   await runCron(env, T0, w.impl);
 
-  assert.deepEqual(w.methods(), ["sendLocation", "sendMessage", "pinChatMessage"]);
+  assert.deepEqual(w.methods(), ["sendLocation", "pinChatMessage", "sendMessage", "pinChatMessage"]);
   const loc = w.tg.calls[0].payload;
   assert.equal(loc.live_period, 0x7fffffff);
   assert.equal(loc.latitude, 41.5);
   assert.equal(loc.disable_notification, false);
-  const est = w.tg.calls[1].payload;
+  const est = w.tg.calls[2].payload;
   assert.equal(est.disable_notification, true);
   assert.match(est.text, /Декабрь · оценка/);
   assert.match(est.text, /Точки трека: 1 × \$0\.10 = \$0\.10/);
   assert.match(est.text, /Счёт Garmin — истина/);
-  assert.equal(w.tg.calls[2].payload.disable_notification, true);
+  for (const pin of w.sent("pinChatMessage")) assert.equal(pin.payload.disable_notification, true);
 
   const s = state(kv);
   assert.equal(s.live.messageId, 100);
-  assert.equal(s.pinned.messageId, 101);
+  assert.deepEqual(s.livePins, [100]);
+  assert.equal(s.pinned.messageId, 102);
   assert.match(w.feedCalls[0], /d1=2026-12-01T00%3A00z/); // first run: the whole month
 });
 
@@ -104,7 +105,7 @@ test("a new point moves the live location; no new point changes nothing", async 
   assert.deepEqual(w.methods(), ["editMessageLiveLocation", "editMessageText"]);
   assert.equal(w.tg.calls[0].payload.message_id, 100);
   assert.equal(w.tg.calls[0].payload.latitude, 41.6);
-  assert.equal(w.tg.calls[1].payload.message_id, 101);
+  assert.equal(w.tg.calls[1].payload.message_id, 102);
   assert.match(w.tg.calls[1].payload.text, /Точки трека: 2 /);
   assert.match(w.feedCalls.at(-1), /d1=2026-12-13T04%3A10z/); // later runs: the last 6 hours
 });
@@ -156,9 +157,16 @@ test("a failed edit starts a new live location, silently", async () => {
 
   w.feed.push(track("2", T0 + 8 * MIN));
   await runCron(env, T0 + 10 * MIN, w.impl);
-  assert.deepEqual(w.methods().slice(0, 3), ["editMessageLiveLocation", "stopMessageLiveLocation", "sendLocation"]);
+  assert.deepEqual(w.methods().slice(0, 5), [
+    "editMessageLiveLocation",
+    "stopMessageLiveLocation",
+    "sendLocation",
+    "pinChatMessage",
+    "unpinChatMessage",
+  ]);
   assert.equal(w.tg.calls[2].payload.disable_notification, true);
-  assert.equal(state(kv).live.messageId, 104); // the fake numbers every ok answer
+  assert.equal(state(kv).live.messageId, 105); // the fake numbers every ok answer
+  assert.equal(w.tg.calls[4].payload.message_id, 100);
   assert.match(logs.join("\n"), /live: restarted/);
 });
 
@@ -186,7 +194,7 @@ test("a send that fails is tried again on the next run", async () => {
   assert.equal(state(kv).live, undefined);
   w.reset();
   await runCron(env, T0 + 5 * MIN, w.impl);
-  assert.deepEqual(w.methods(), ["sendLocation"]);
+  assert.deepEqual(w.methods(), ["sendLocation", "pinChatMessage"]);
   assert.equal(state(kv).live.messageId, 102);
 });
 
@@ -251,7 +259,8 @@ test("a new month starts from zero and remembers the last one", async () => {
   assert.match(text, /Январь · оценка/);
   assert.match(text, /Точки трека: 0 /);
   assert.match(text, /Декабрь: сверх тарифа ≈ \$0\.20/);
-  assert.match(w.feedCalls.at(-1), /d1=2027-01-01T00%3A00z/);
+  // Read from before midnight: «tracking turned off» sent then is not missed.
+  assert.match(w.feedCalls.at(-1), /d1=2026-12-31T18%3A05z/);
 });
 
 test("a point sent after the last run of the month still counts in that month", async () => {
@@ -481,4 +490,57 @@ test("estimate helpers", () => {
   assert.match(text, /Точки трека: 42 × \$0\.10 = \$4\.20/);
   assert.match(text, /Сообщения: 12 из 50\nCheck-in: 3, бесплатно/);
   assert.match(text, /Сверх тарифа ≈ <b>\$4\.20<\/b> · тариф \$14\.99 · всего ≈ \$19\.19/);
+});
+
+// Two trips: the first one's live location has stopped, then a new point comes.
+async function secondTrip(tgResponses) {
+  const kv = fakeKV();
+  const env = cronEnv(kv);
+  const w = world(tgResponses);
+  w.feed = [track("1", T0 - 2 * MIN)];
+  await runCron(env, T0, w.impl);
+  const first = state(kv).live.messageId;
+  w.reset();
+  await runCron(env, T0 + 60 * MIN, w.impl);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"], "the last trip stays pinned");
+  w.feed = [track("2", T0 + 120 * MIN)];
+  w.reset();
+  await runCron(env, T0 + 120 * MIN, w.impl);
+  return { kv, env, w, first };
+}
+
+test("a new trip's live location is pinned and the last trip's one is unpinned", async () => {
+  const { kv, w, first } = await secondTrip();
+  const { messageId } = state(kv).live;
+  assert.deepEqual(w.methods().slice(0, 3), ["sendLocation", "pinChatMessage", "unpinChatMessage"]);
+  assert.equal(w.sent("pinChatMessage")[0].payload.message_id, messageId);
+  assert.equal(w.sent("unpinChatMessage")[0].payload.message_id, first);
+  assert.deepEqual(state(kv).livePins, [messageId]);
+});
+
+test("the last trip stays pinned until the new one is; an unpin that failed is tried again", async () => {
+  const no = (status, description) => ({ status, body: { ok: false, description } });
+  const ok = { status: 200, body: { ok: true, result: true } };
+  const { kv, env, w, first } = await secondTrip({
+    pinChatMessage: [ok, ok, no(502, "Bad Gateway")], // the first trip, the estimate, the second trip
+    unpinChatMessage: [no(502, "Bad Gateway")],
+  });
+  assert.equal(w.sent("unpinChatMessage").length, 0);
+  assert.deepEqual(state(kv).livePins, [first]);
+  assert.match(logs.join("\n"), /live: pin failed \(telegram pinChatMessage: 502 Bad Gateway\)/);
+  const { messageId } = state(kv).live;
+  await runCron(env, T0 + 125 * MIN, w.impl);
+  assert.deepEqual(state(kv).livePins, [first, messageId]);
+  await runCron(env, T0 + 130 * MIN, w.impl);
+  assert.deepEqual(state(kv).livePins, [messageId]);
+  w.reset();
+  await runCron(env, T0 + 135 * MIN, w.impl);
+  assert.deepEqual(w.methods(), []);
+});
+
+test("a last trip's pin that is gone from the chat is forgotten", async () => {
+  const { kv } = await secondTrip({
+    unpinChatMessage: [{ status: 400, body: { ok: false, description: "Bad Request: message to unpin not found" } }],
+  });
+  assert.deepEqual(state(kv).livePins, [state(kv).live.messageId]);
 });

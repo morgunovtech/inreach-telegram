@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import worker, { htmlToText } from "../src/index.js";
 import { mailKey } from "../src/scheduled.js";
-import { BODY_INVITE, ENV, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
+import { BODY_EN, BODY_INVITE, ENV, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -136,4 +136,15 @@ test("the access code is hidden in a mail of an unknown shape, in the plain-text
     assert.match(c.payload.text, /Passwort: •••/);
     assert.doesNotMatch(c.payload.text, /made-up-code/);
   }
+});
+
+test("a check-in whose text contains the access code is still a free check-in", async () => {
+  const kv = fakeKV();
+  const env = { ...ENV, STATE: kv, MAPSHARE_PASSWORD: "everything", CHECKIN_TEXTS: "I'm checking in. Everything is OK.|All is everything" };
+  const tg = fakeTelegram();
+  const body = BODY_EN.replace("На перевале, всё хорошо", "All is everything");
+  await worker.email(emailMessage(rawMail({ body })), env, {}, tg.impl);
+  const [, counts] = [...kv.store].find(([k]) => k.startsWith("mail:"));
+  assert.deepEqual(JSON.parse(counts), { message: 0, checkin: 1 });
+  assert.doesNotMatch(JSON.stringify(tg.calls), /everything/);
 });

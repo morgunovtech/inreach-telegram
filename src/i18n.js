@@ -60,7 +60,8 @@ const ru = {
   help: [
     "Я пересылаю в группу сообщения с inReach, веду живую геопозицию, пока включён трек, и держу закреплённую оценку расходов.",
     "",
-    "Перед выходом пришли план («🧭 План»): если связи не будет вовремя, я напишу группе. Вернулся — «✅ Вернулся».",
+    "Если трек включён, а сигнала нет несколько часов, я сам напишу группе. Закончил — останови трек на приборе.",
+    "Для сложного выхода пришли план («🧭 План»): если связи не будет вовремя, я напишу группе. Вернулся — «✅ Вернулся».",
     "Это не SOS: я никого не вызываю. SOS — только кнопкой на устройстве.",
     "",
     "🌐 English: /lang",
@@ -114,6 +115,24 @@ const ru = {
   noPlace: "Последнего места нет.",
   lastPlace: (when, coords) => `Последнее место${when ? ` (${when})` : ""}: ${coords}`,
 
+  // The track's silence alarm.
+  trackSilence: (when) => `🔴 <b>Давно нет сигнала с inReach</b>, последний — ${when}`,
+  trackSilenceWhy: (quiet) =>
+    `Трек включён, но прибор молчит уже ${quiet}. Так бывает в глухом ущелье, или если прибор сел или его выключили, не остановив трек. Но это может быть и беда.`,
+  trackSilenceDo: "Что делать: позвоните и напишите. Если ответа нет и никто не знает, что всё в порядке, передайте спасателям последнее место.",
+  trackBack: (when, silence) => `✅ <b>Сигнал с inReach снова есть</b> — ${when}, тишина длилась ${silence}.`,
+  trackBlind: (when) => `⚠️ <b>Не могу проверить трек inReach</b>, последний сигнал — ${when}`,
+  trackBlindWhy: "Карта Garmin мне не отвечает, поэтому я не вижу новых точек. О самом приборе это ничего не говорит.",
+  trackSeenAgain: (when) => `✅ Снова вижу трек inReach. Последний сигнал — ${when}.`,
+  trackArmed: (when) => `Трек включён. Если сигнала не будет до ${when}, я напишу группе.`,
+  trackWasOff: (when) => `✅ Трек inReach был выключен в ${when}. Тревога снята.`,
+  trackStatusTold: "Трек включён, но прибор давно молчит. Группа уже знает.",
+  trackStatusBlind: "Трек включён, но карта Garmin мне не отвечает, и новых точек я не вижу. Группа уже знает.",
+  trackDisarmed: "Понял. По этому треку тревоги не будет, пока не придёт новая точка.",
+  backNotSent: "⚠️ Группа не получила, что вы вернулись: Telegram не принял сообщение. Нажмите «✅ Вернулся» ещё раз через минуту.",
+  trackClosedToOwner: "Тревога снята, группа знает.",
+  groupBackTrack: (name) => `✅ <b>${name} на связи.</b> Тревога по треку снята.`,
+
   // The pinned spending estimate.
   estimateTitle: (month) => `${month} · оценка расходов inReach`,
   trackPoints: (n, price, sum) => `Точки трека: ${n} × ${price} = ${sum}`,
@@ -153,7 +172,8 @@ const en = {
   help: [
     "I forward inReach messages to the group, keep a live location there while tracking is on, and keep a pinned spending estimate.",
     "",
-    "Before you set off, send a plan (“🧭 Plan”): if contact does not come in time, I will tell the group. Back home: “✅ I'm back”.",
+    "If tracking is on and no signal comes for several hours, I tell the group by myself. When you finish, stop tracking on the device.",
+    "For a serious trip, send a plan (“🧭 Plan”): if contact does not come in time, I will tell the group. Back home: “✅ I'm back”.",
     "This is not SOS: I call nobody. SOS is the button on the device only.",
     "",
     "🌐 Русский: /lang",
@@ -203,6 +223,23 @@ const en = {
   contactBack: (name, when, silence) => `✅ <b>${name} is in touch again</b> — ${when}, after ${silence} of silence.`,
   noPlace: "No last position.",
   lastPlace: (when, coords) => `Last position${when ? ` (${when})` : ""}: ${coords}`,
+
+  trackSilence: (when) => `🔴 <b>No signal from the inReach for a long time</b>, the last one: ${when}`,
+  trackSilenceWhy: (quiet) =>
+    `Tracking is on, but the device has been silent for ${quiet}. It happens in a deep gorge, or when the battery died or the device was switched off without stopping the track. It can also mean trouble.`,
+  trackSilenceDo: "What to do: call and write. If there is no answer and nobody knows that all is well, give the rescuers the last position.",
+  trackBack: (when, silence) => `✅ <b>The inReach has a signal again</b> — ${when}, after ${silence} of silence.`,
+  trackBlind: (when) => `⚠️ <b>I can't check the inReach track</b>, the last signal: ${when}`,
+  trackBlindWhy: "Garmin's map does not answer me, so I see no new points. It says nothing about the device itself.",
+  trackSeenAgain: (when) => `✅ I can see the inReach track again. The last signal: ${when}.`,
+  trackArmed: (when) => `Tracking is on. If no signal comes by ${when}, I will tell the group.`,
+  trackWasOff: (when) => `✅ The inReach track was turned off: ${when}. The alarm is cleared.`,
+  trackStatusTold: "Tracking is on, but the device has been silent for a long time. The group already knows.",
+  trackStatusBlind: "Tracking is on, but Garmin's map does not answer me, so I see no new points. The group already knows.",
+  trackDisarmed: "Got it. No alarm for this track until a new point comes.",
+  backNotSent: "⚠️ The group did not get the news that you are back: Telegram refused the message. Press «✅ I'm back» again in a minute.",
+  trackClosedToOwner: "Alarm cleared; the group knows.",
+  groupBackTrack: (name) => `✅ <b>${name} is in touch.</b> The track alarm is cleared.`,
 
   estimateTitle: (month) => `${month} · inReach spending estimate`,
   trackPoints: (n, price, sum) => `Track points: ${n} × ${price} = ${sum}`,

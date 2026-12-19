@@ -1,5 +1,5 @@
 // The cron run, every minute: read the owner's messages to the bot and watch
-// the trip plan for silence; every 5 minutes also read the MapShare feed, move
+// the trip plan and the track for silence; every 5 minutes also read the MapShare feed, move
 // the group's live location when a new point came, and keep the pinned
 // spending estimate up to date. State lives in one KV key; it is written only
 // when something changed.
@@ -13,6 +13,7 @@ import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./
 import { langOf } from "./i18n.js";
 import { watchPlan } from "./plan.js";
 import { call } from "./telegram.js";
+import { noteTracking, watchTrack } from "./track.js";
 
 export const STATE_KEY = "state";
 // Written by the mail handler: the month's messages and check-ins, counted
@@ -55,6 +56,7 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   const events = feedDue ? await readFeed(state, env, now, fetchImpl) : null;
 
   mergeContact(state, events, await readHeard(env.STATE));
+  noteTracking(state, events, now);
   await updateLive(state, events, env, now, fetchImpl);
   await postWatch(state, env, now, fetchImpl);
   if (feedDue) await updatePinned(state, env, fetchImpl);
@@ -93,9 +95,13 @@ async function readFeed(state, env, now, fetchImpl) {
   }
   const full = now - (state.fullAt || 0) >= DAY;
 
+  // The window reaches back over an outage and over the start of the month:
+  // «tracking turned off» sent then must not be missed. Only this month's
+  // events are counted.
+  const since = (state.feedDownSince || now) - WINDOW;
   let events;
   try {
-    events = await fetchFeed(env, full ? start : Math.max(start, now - WINDOW), fetchImpl);
+    events = await fetchFeed(env, full ? Math.min(start, since) : since, fetchImpl);
     state.feedDownSince = null;
   } catch (err) {
     console.log(err.message);
@@ -164,18 +170,27 @@ async function readHeard(kv) {
 }
 
 async function postWatch(state, env, now, fetchImpl) {
-  const snapshot = JSON.stringify(state.plan ?? null);
-  for (const m of watchPlan(state, env, now)) {
+  const told = state.plan?.alerted;
+  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, fetchImpl))) return;
+  const planBack = Boolean(told && !state.plan?.alerted);
+  await postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, fetchImpl);
+}
+
+// Posts what a watch has to say. Not sent: the watch's state is put back, and
+// it tries again next minute.
+async function postAll(state, key, watch, env, fetchImpl) {
+  const snapshot = JSON.stringify(state[key] ?? null);
+  for (const m of watch()) {
     try {
       await toGroup(env, m.text, m.silent, fetchImpl);
       console.log(m.log);
     } catch (err) {
-      // Not sent: the watch is put back and tries again next minute.
       console.log(`${m.log} failed (${err.message})`);
-      state.plan = JSON.parse(snapshot);
-      return;
+      state[key] = JSON.parse(snapshot);
+      return false;
     }
   }
+  return true;
 }
 
 function stopAfter(env) {
@@ -230,6 +245,8 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     await stopLive(state, env, fetchImpl);
     console.log(`live: stopped (${off ? "tracking turned off" : "no new point"})`);
   }
+  // With the feed's runs, every 5 minutes: a pin that failed is tried again.
+  if (events) await pinLive(state, env, fetchImpl);
   // A failed send leaves the points unseen: the next run tries again.
   if (done && last) state.seen = last.time;
 }
@@ -257,6 +274,43 @@ async function startLive(state, point, env, fetchImpl, silent) {
     console.log(`live: start failed (${err.message})`);
     return false;
   }
+}
+
+// The newest trip's live location is pinned, silently; the one before it is
+// unpinned only then, so the last trip stays at hand until the next one.
+// `livePins`: the live locations this Worker has pinned.
+async function pinLive(state, env, fetchImpl) {
+  const id = state.live?.messageId;
+  if (!id) return;
+  const pins = state.livePins || [];
+  if (!pins.includes(id)) {
+    try {
+      await call(
+        env,
+        "pinChatMessage",
+        { chat_id: env.TELEGRAM_CHAT_ID, message_id: id, disable_notification: true },
+        fetchImpl,
+      );
+    } catch (err) {
+      // The bot needs the «Pin messages» right in the group.
+      console.log(`live: pin failed (${err.message})`);
+      return;
+    }
+    pins.push(id);
+    console.log("live: pinned");
+  }
+  const left = [];
+  for (const old of pins) {
+    if (old === id) continue;
+    try {
+      await call(env, "unpinChatMessage", { chat_id: env.TELEGRAM_CHAT_ID, message_id: old }, fetchImpl);
+    } catch (err) {
+      console.log(`live: unpin failed (${err.message})`);
+      // A 400: already unpinned or deleted.
+      if (err.status !== 400) left.push(old);
+    }
+  }
+  state.livePins = [...left, id];
 }
 
 const MAX_STOPS = 5;
