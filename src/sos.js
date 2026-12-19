@@ -9,8 +9,9 @@
 // no SOS message here never means that there is no SOS.
 //
 // state.sos: { time } — the newest event that said anything about SOS; during
-// one also `on`, `since`, `told` (the group knows) and `flag` (the feed has
-// shown «In Emergency»); after it `ended` («canceled» from the device, or
+// one also `on`, `since`, `declared` (the newest «initiated» or «confirmed»),
+// `told` (the group knows) and `flag` (the feed has shown «In Emergency»);
+// after it `ended` («canceled» from the device, or
 // «gone» from the feed) and `endedAt`. No position: that is state.contact.
 
 import { langOf, t } from "./i18n.js";
@@ -27,16 +28,21 @@ export function noteSos(state, events, now) {
   state.sos ??= { time: now - LOOK_BACK };
   for (const e of events || []) {
     const s = state.sos;
-    if (e.time <= s.time) continue;
     const name = String(e.event).trim();
     const declared = /^emergency (initiated|confirmed)/i.test(name);
     if (/^emergency cancell?ed/i.test(name)) {
-      end(state, "canceled", e.time);
-    } else if (declared || e.emergency) {
+      // It may reach the feed after a newer point that still has the mark.
+      const after = s.on ? Math.max(s.since, s.declared || 0) : s.time;
+      if (e.time > after) end(state, "canceled", e.time);
+      continue;
+    }
+    if (e.time <= s.time) continue;
+    if (declared || e.emergency) {
       // The flag can outlive the cancel by a point or two.
       if (!declared && s.ended === "canceled" && e.time - s.endedAt < HOUR) continue;
       if (!s.on || e.time - s.time > STALE) state.sos = { time: e.time, on: true, since: e.time, told: false };
       state.sos.time = e.time;
+      if (declared) state.sos.declared = e.time;
       if (e.emergency) state.sos.flag = true;
     } else if (s.on && s.flag) {
       end(state, "gone", e.time);
@@ -45,22 +51,28 @@ export function noteSos(state, events, now) {
 }
 
 function end(state, ended, time) {
-  const { on, since } = state.sos;
-  state.sos = { time, ended, endedAt: time, ...(on ? { since } : {}) };
+  const s = state.sos;
+  state.sos = { time: Math.max(s.time, time), ended, endedAt: time };
+  if (s.since) Object.assign(state.sos, { since: s.since, told: s.told });
 }
 
 // What the group has to hear; `since` without `on` is an end not yet told.
 export function watchSos(state, env) {
   const s = state.sos;
-  if (!s?.since || s.told) return [];
+  if (!s?.since || (s.on && s.told)) return [];
   const tz = env.TIME_ZONE || "UTC";
   const lang = langOf(env, state);
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
   const since = time(s.since);
-  if (s.on) {
-    s.told = true;
+  const gone = s.ended === "gone";
+  const over = s.on ? null : t(lang, gone ? "sosGone" : "sosCanceled", time(s.endedAt), since);
+  // «Gone» is no all-clear: a group that was not told yet hears it all.
+  if (s.on || (gone && !s.told)) {
+    if (s.on) s.told = true;
+    else delete s.since;
     const text = [
       t(lang, "sos", since),
+      ...(over ? [over] : []),
       lastPlace(state.contact, tz, lang),
       ...rescueLines("sosDo", "rescueSos", since, state.contact, env, lang),
       t(lang, "sosNote"),
@@ -68,6 +80,5 @@ export function watchSos(state, env) {
     return [{ text, silent: false, log: "sos: alert" }];
   }
   delete s.since;
-  const text = [t(lang, s.ended === "canceled" ? "sosCanceled" : "sosGone", time(s.endedAt), since), t(lang, "sosEndDo")];
-  return [{ text: text.join("\n"), silent: false, log: `sos: ${s.ended}` }];
+  return [{ text: `${over}\n${t(lang, "sosEndDo")}`, silent: false, log: `sos: ${s.ended}` }];
 }

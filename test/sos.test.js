@@ -111,6 +111,32 @@ test("the mark gone without a cancel: no all-clear, only what the feed shows", a
   assert.match(w.group()[1].text, /^⚠️ <b>Garmin больше не показывает SOS/);
 });
 
+test("the mark came and went before the group was told: the whole alarm, with the place and the number", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0 + MIN, START, SOS), point("2", T0 + 3 * MIN)];
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 10 * MIN);
+  assert.equal(w.group().length, 1);
+  assert.match(w.group()[0].text, /^🔴 <b>SOS с inReach!<\/b> Сигнал подан 13 дек\.?, 10:01\n⚠️ <b>Garmin больше не показывает SOS/);
+  assert.match(w.group()[0].text, /звоните <b>112<\/b>[^]*<blockquote>.*41\.50000/);
+});
+
+test("a cancel that reaches the feed after a newer point with the mark still closes the SOS, once", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS), point("3", T0 + 21 * MIN, SOS)];
+  await w.run(T0 + 25 * MIN);
+  w.feed.push(ev("2", T0 + 20 * MIN, CANCEL, SOS));
+  await w.run(T0 + 30 * MIN);
+  await w.run(T0 + 35 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /^✅ <b>SOS с inReach отменён/);
+  w.feed.push(ev("4", T0 + 36 * MIN, START, SOS));
+  await w.run(T0 + 40 * MIN);
+  await w.run(T0 + 45 * MIN);
+  assert.equal(w.group().length, 3);
+  assert.equal(w.state().sos.on, true);
+});
+
 test("an SOS event without the mark is not ended by the next point, and does not hide an SOS days later", async () => {
   const w = setup();
   w.feed = [ev("1", T0, START), point("2", T0 + 10 * MIN)];
