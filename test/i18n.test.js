@@ -218,6 +218,7 @@ test("every alert and status of the silence watch, in English", () => {
   const texts = {
     planSet: formatPlanSet(plan({ by: NOW + 4 * HOUR, every: null }), TZ, "en"),
     silence: formatSilence(plan(), contact, NOW + 2 * HOUR, TZ, "en"),
+    silencePhone: formatSilence(plan(), contact, NOW + 2 * HOUR, TZ, "en", { RESCUE_PHONE: "1050" }),
     silenceNoContact: formatSilence(plan({ route: "", ifSilent: "" }), null, NOW + 2 * HOUR, TZ, "en"),
     deadline: formatDeadline(plan({ every: null }), { time: NOW + 9 * HOUR, lat: null, lon: null }, TZ, "en"),
     back: formatBack(plan({ silentSince: NOW - HOUR }), { time: NOW + 2 * HOUR + 20 * MIN }, NOW, TZ, "en"),

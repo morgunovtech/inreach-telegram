@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+
+import { STATE_KEY, runCron } from "../src/scheduled.js";
+import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+
+let logs;
+const realLog = console.log;
+beforeEach(() => {
+  logs = [];
+  console.log = (...a) => logs.push(a.join(" "));
+});
+afterEach(() => {
+  console.log = realLog;
+});
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const T0 = Date.UTC(2026, 11, 13, 5, 0); // 10:00 in Tashkent
+const ev = (id, ms, event, extra = {}) => placemark({ id, when: new Date(ms).toISOString(), event, ...extra });
+const point = (id, ms, extra) => ev(id, ms, "Tracking message received.", extra);
+const START = "Emergency initiated from device.";
+const CANCEL = "Emergency canceled.";
+const SOS = { emergency: "True" };
+
+function setup({ env = {}, state = {} } = {}) {
+  const kv = fakeKV({ [STATE_KEY]: JSON.stringify({ month: "2026-12", fullAt: T0, ids: {}, ...state }) });
+  const telegram = fakeTelegram();
+  const w = { kv, telegram, feed: [], down: false };
+  const impl = async (url, init) => {
+    if (url.startsWith("https://share.garmin.com/")) return new Response(kml(w.feed), { status: 200 });
+    if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
+    if (w.down) return new Response(JSON.stringify({ ok: false, description: "x" }), { status: 502 });
+    return telegram.impl(url, init);
+  };
+  w.env = { ...ENV, STATE: kv, MAPSHARE_NAME: "TESTMAP", TRACK_SILENCE_HOURS: "5", ...env };
+  w.run = (at) => runCron(w.env, at, impl);
+  w.group = () =>
+    telegram.calls
+      .filter((c) => c.method === "sendMessage" && !/оценка расходов|spending estimate/.test(c.payload.text))
+      .map((c) => c.payload);
+  w.state = () => JSON.parse(kv.store.get(STATE_KEY));
+  return w;
+}
+
+test("SOS from the device: one loud message with the place, the number and the words for the rescuers", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS)];
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(ev("2", T0 + 6 * MIN, "Emergency confirmed.", SOS), point("3", T0 + 10 * MIN, SOS));
+  await w.run(T0 + 10 * MIN);
+  assert.equal(w.group().length, 1);
+  const [m] = w.group();
+  assert.equal(m.disable_notification, false);
+  assert.match(m.text, /^🔴 <b>SOS с inReach!<\/b> Сигнал подан 13 дек\.?, 10:00/);
+  assert.match(m.text, /звоните <b>112<\/b>/);
+  assert.match(m.text, /<blockquote>Со спутникового маяка.*широта и долгота 41\.50000, 69\.25000, время 13 дек\.?, 10:00\.<\/blockquote>/);
+  assert.match(m.text, /Бот никого не вызывает/);
+  assert.doesNotMatch(logs.join("\n"), /41\.5|69\.25/);
+});
+
+test("only the feed's «In Emergency» mark, without the event, is an SOS too; no GPS fix says so", async () => {
+  const w = setup({ env: { BOT_LANG: "en", RESCUE_PHONE: "1050" } });
+  w.feed = [point("1", T0, { ...SOS, fix: "False" })];
+  await w.run(T0 + 5 * MIN);
+  assert.match(w.group()[0].text, /^🔴 <b>SOS from the inReach!/);
+  assert.match(w.group()[0].text, /call <b>1050<\/b> now/);
+  assert.match(w.group()[0].text, /The last position is unknown\.<\/blockquote>/);
+});
+
+test("the live location follows the points sent during an SOS", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(point("2", T0 + 10 * MIN, { ...SOS, lat: "41.6" }));
+  await w.run(T0 + 10 * MIN);
+  assert.equal(w.telegram.calls.filter((c) => c.method === "editMessageLiveLocation").at(-1).payload.latitude, 41.6);
+});
+
+test("cancelled on the device: one more message; a late point with the mark is not a new SOS, a new press is", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS)];
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(ev("2", T0 + 20 * MIN, CANCEL, SOS), point("3", T0 + 21 * MIN, SOS));
+  await w.run(T0 + 25 * MIN);
+  await w.run(T0 + 30 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /^✅ <b>SOS с inReach отменён с прибора<\/b> — 13 дек\.?, 10:20\. Подан был 13 дек\.?, 10:00\./);
+  assert.match(w.group()[1].text, /не значит, что всё в порядке/);
+  w.feed.push(ev("4", T0 + 30 * MIN, START, SOS));
+  await w.run(T0 + 35 * MIN);
+  assert.equal(w.group().length, 3);
+  assert.match(w.group()[2].text, /^🔴/);
+});
+
+test("pressed and cancelled between two reads: one message that names both times", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0 + MIN, START, SOS), ev("2", T0 + 2 * MIN, CANCEL)];
+  await w.run(T0 + 5 * MIN);
+  assert.equal(w.group().length, 1);
+  assert.match(w.group()[0].text, /10:02\. Подан был 13 дек\.?, 10:01/);
+});
+
+test("the mark gone without a cancel: no all-clear, only what the feed shows", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS)];
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(point("2", T0 + 30 * MIN));
+  await w.run(T0 + 35 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /^⚠️ <b>Garmin больше не показывает SOS/);
+});
+
+test("an SOS event without the mark is not ended by the next point, and does not hide an SOS days later", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START), point("2", T0 + 10 * MIN)];
+  await w.run(T0 + 15 * MIN);
+  assert.equal(w.group().length, 1);
+  const later = T0 + 48 * HOUR;
+  w.feed = [ev("3", later, START)];
+  await w.run(later + 5 * MIN);
+  assert.equal(w.group().filter((m) => /SOS с inReach!/.test(m.text)).length, 2);
+});
+
+test("Telegram is down: the SOS is sent on the next minute, not lost", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0, START, SOS)];
+  w.down = true;
+  await w.run(T0 + 5 * MIN);
+  assert.equal(w.state().sos.told, false);
+  w.down = false;
+  await w.run(T0 + 6 * MIN);
+  assert.match(w.group()[0].text, /^🔴 <b>SOS/);
+  await w.run(T0 + 7 * MIN);
+  assert.equal(w.group().length, 1);
+});
+
+test("an SOS from long before the update is not news; a cancel alone says nothing", async () => {
+  const w = setup();
+  w.feed = [ev("1", T0 - 10 * HOUR, START, SOS), ev("2", T0, CANCEL)];
+  await w.run(T0 + 5 * MIN);
+  assert.deepEqual(w.group(), []);
+});

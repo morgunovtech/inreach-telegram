@@ -115,11 +115,28 @@ const ru = {
   noPlace: "Последнего места нет.",
   lastPlace: (when, coords) => `Последнее место${when ? ` (${when})` : ""}: ${coords}`,
 
+  // Whom to call, and the words for the rescuers.
+  rescueDo: (phone) => `Если ответа нет и никто не знает, что всё в порядке, звоните <b>${phone}</b> и прочитайте:`,
+  rescueSilent: (since, place) => `Человек со спутниковым маяком Garmin inReach не выходит на связь с ${since}. ${place}`,
+  rescueSos: (when, place) => `Со спутникового маяка Garmin inReach подан сигнал SOS: ${when}. ${place}`,
+  rescuePlace: (coords, when) => `Последнее известное место: широта и долгота ${coords}${when ? `, время ${when}` : ""}.`,
+  rescueNoPlace: "Последнее место неизвестно.",
+
+  // The device's SOS, seen in the feed.
+  sos: (when) => `🔴 <b>SOS с inReach!</b> Сигнал подан ${when}`,
+  sosDo: (phone) =>
+    `Что делать: сразу звоните <b>${phone}</b> и прочитайте текст ниже. Garmin тоже передаёт вызов спасателям, но как быстро придёт помощь, неизвестно. Потом попробуйте связаться сами.`,
+  sosNote: "<i>Бот никого не вызывает, он только увидел SOS на карте Garmin. Вызов с прибора принимает служба спасения Garmin.</i>",
+  sosCanceled: (when, since) => `✅ <b>SOS с inReach отменён с прибора</b> — ${when}. Подан был ${since}.`,
+  sosGone: (when, since) => `⚠️ <b>Garmin больше не показывает SOS</b> — ${when}. Подан был ${since}.`,
+  sosEndDo: "Это ещё не значит, что всё в порядке: свяжитесь и убедитесь. Если уже вызвали спасателей, сообщите им.",
+
   // The track's silence alarm.
   trackSilence: (when) => `🔴 <b>Давно нет сигнала с inReach</b>, последний — ${when}`,
   trackSilenceWhy: (quiet) =>
-    `Трек включён, но прибор молчит уже ${quiet}. Так бывает в глухом ущелье, или если прибор сел или его выключили, не остановив трек. Но это может быть и беда.`,
-  trackSilenceDo: "Что делать: позвоните и напишите. Если ответа нет и никто не знает, что всё в порядке, передайте спасателям последнее место.",
+    `Трек включён, но прибор молчит уже ${quiet}. Так бывает в глухом ущелье, или если прибор сел или его выключили, не остановив трек. Но это может быть и беда: сообщения в режиме SOS карта Garmin тоже не показывает.`,
+  trackSilenceDo: (phone) =>
+    `Что делать: позвоните и напишите. Если ответа нет и никто не знает, что всё в порядке, звоните <b>${phone}</b> и прочитайте:`,
   trackBack: (when, silence) => `✅ <b>Сигнал с inReach снова есть</b> — ${when}, тишина длилась ${silence}.`,
   trackBlind: (when) => `⚠️ <b>Не могу проверить трек inReach</b>, последний сигнал — ${when}`,
   trackBlindWhy: "Карта Garmin мне не отвечает, поэтому я не вижу новых точек. О самом приборе это ничего не говорит.",
@@ -224,10 +241,25 @@ const en = {
   noPlace: "No last position.",
   lastPlace: (when, coords) => `Last position${when ? ` (${when})` : ""}: ${coords}`,
 
+  rescueDo: (phone) => `If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,
+  rescueSilent: (since, place) => `A person with a Garmin inReach satellite beacon has not been in contact since ${since}. ${place}`,
+  rescueSos: (when, place) => `A Garmin inReach satellite beacon has sent an SOS: ${when}. ${place}`,
+  rescuePlace: (coords, when) => `Last known position: latitude and longitude ${coords}${when ? `, time ${when}` : ""}.`,
+  rescueNoPlace: "The last position is unknown.",
+
+  sos: (when) => `🔴 <b>SOS from the inReach!</b> Sent ${when}`,
+  sosDo: (phone) =>
+    `What to do: call <b>${phone}</b> now and read out the text below. Garmin passes the call to rescuers too, but nobody knows how fast help will come. Then try to get in touch yourselves.`,
+  sosNote: "<i>The bot calls nobody; it only saw the SOS on Garmin's map. The device's call goes to Garmin's response center.</i>",
+  sosCanceled: (when, since) => `✅ <b>The inReach SOS was cancelled on the device</b> — ${when}. It was sent ${since}.`,
+  sosGone: (when, since) => `⚠️ <b>Garmin no longer shows the SOS</b> — ${when}. It was sent ${since}.`,
+  sosEndDo: "It does not mean yet that all is well: get in touch and make sure. If you have called the rescuers, tell them.",
+
   trackSilence: (when) => `🔴 <b>No signal from the inReach for a long time</b>, the last one: ${when}`,
   trackSilenceWhy: (quiet) =>
-    `Tracking is on, but the device has been silent for ${quiet}. It happens in a deep gorge, or when the battery died or the device was switched off without stopping the track. It can also mean trouble.`,
-  trackSilenceDo: "What to do: call and write. If there is no answer and nobody knows that all is well, give the rescuers the last position.",
+    `Tracking is on, but the device has been silent for ${quiet}. It happens in a deep gorge, or when the battery died or the device was switched off without stopping the track. It can also mean trouble: Garmin's map does not show messages sent in SOS mode either.`,
+  trackSilenceDo: (phone) =>
+    `What to do: call and write. If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,
   trackBack: (when, silence) => `✅ <b>The inReach has a signal again</b> — ${when}, after ${silence} of silence.`,
   trackBlind: (when) => `⚠️ <b>I can't check the inReach track</b>, the last signal: ${when}`,
   trackBlindWhy: "Garmin's map does not answer me, so I see no new points. It says nothing about the device itself.",

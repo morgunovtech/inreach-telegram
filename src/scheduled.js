@@ -1,7 +1,7 @@
 // The cron run, every minute: read the owner's messages to the bot and watch
-// the trip plan and the track for silence; every 5 minutes also read the MapShare feed, move
-// the group's live location when a new point came, and keep the pinned
-// spending estimate up to date. State lives in one KV key; it is written only
+// the trip plan and the track for silence; every 5 minutes also read the
+// MapShare feed, pass on an SOS, move the group's live location when a new
+// point came, and keep the pinned spending estimate up to date. State lives in one KV key; it is written only
 // when something changed.
 //
 // Logs say what happened (started, moved, stopped, edited, alerted, the feed's
@@ -12,6 +12,7 @@ import { checkinTexts, classify, fetchFeed, kindOf, trackingState } from "./feed
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { langOf } from "./i18n.js";
 import { watchPlan } from "./plan.js";
+import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
 import { noteTracking, watchTrack } from "./track.js";
 
@@ -57,6 +58,9 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
 
   mergeContact(state, events, await readHeard(env.STATE));
   noteTracking(state, events, now);
+  // Before anything else that talks to Telegram about the feed.
+  noteSos(state, events, now);
+  await postAll(state, "sos", () => watchSos(state, env), env, fetchImpl);
   await updateLive(state, events, env, now, fetchImpl);
   await postWatch(state, env, now, fetchImpl);
   if (feedDue) await updatePinned(state, env, fetchImpl);
@@ -203,7 +207,7 @@ const notModified = (err) => /not modified/i.test(err.description || "");
 export async function updateLive(state, events, env, now, fetchImpl) {
   const chat = env.TELEGRAM_CHAT_ID;
   const fresh = (events || []).filter((e) => e.time > (state.seen || 0));
-  const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null && !e.emergency).at(-1);
+  const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null).at(-1);
   const last = fresh.at(-1);
   // Tracking is off when the newest event that says anything about tracking
   // says so; a text sent after it does not count.

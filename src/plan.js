@@ -162,27 +162,55 @@ export function lastPlace(contact, timeZone, lang) {
   return t(lang, "lastPlace", when, `<code>${lat}, ${lon}</code>\n${links}`);
 }
 
+// Whom to call and the words to read out, with the position as plain numbers:
+// the group may be frightened and not know what the rescuers need.
+export function rescueLines(doKey, textKey, since, contact, env, lang) {
+  const phone = esc(String(env.RESCUE_PHONE || "").trim() || "112");
+  const placed = contact && contact.lat !== null && contact.lat !== undefined;
+  const place = placed
+    ? t(
+        lang,
+        "rescuePlace",
+        `${Number(contact.lat).toFixed(5)}, ${Number(contact.lon).toFixed(5)}`,
+        contact.placeTime ? time(contact.placeTime, env.TIME_ZONE || "UTC", lang) : "",
+      )
+    : t(lang, "rescueNoPlace");
+  return [t(lang, doKey, phone), `<blockquote>${t(lang, textKey, since, place)}</blockquote>`];
+}
+
 // The last contact's time, or null: «since the plan was set».
 function heardSince(contact, timeZone, lang) {
   return contact?.time ? time(contact.time, timeZone, lang) : null;
 }
 
-export function formatSilence(plan, contact, due, timeZone, lang = "ru") {
+const planRescue = (plan, contact, env, timeZone, lang) =>
+  rescueLines(
+    "rescueDo",
+    "rescueSilent",
+    time(contact?.time || plan.start, timeZone, lang),
+    contact,
+    { ...env, TIME_ZONE: timeZone },
+    lang,
+  );
+
+export function formatSilence(plan, contact, due, timeZone, lang = "ru", env = {}) {
   return [
     t(lang, "silence", esc(plan.name), heardSince(contact, timeZone, lang)),
     t(lang, "waitedUntil", time(due, timeZone, lang)),
     lastPlace(contact, timeZone, lang),
     ...planLines(plan, timeZone, lang),
+    ...planRescue(plan, contact, env, timeZone, lang),
     t(lang, "notSos"),
   ].join("\n");
 }
 
-export function formatDeadline(plan, contact, timeZone, lang = "ru") {
+export function formatDeadline(plan, contact, timeZone, lang = "ru", env = {}) {
   return [
     t(lang, "deadlineMissed", esc(plan.name), time(plan.deadline, timeZone, lang)),
     t(lang, "lastContact", heardSince(contact, timeZone, lang)),
     lastPlace(contact, timeZone, lang),
     ...planLines(plan, timeZone, lang),
+    ...planRescue(plan, contact, env, timeZone, lang),
     t(lang, "notSos"),
   ].join("\n");
 }
@@ -241,13 +269,13 @@ export function watchPlan(state, env, now) {
   }
   const due = dueAt(plan, contact);
   if (!plan.alerted && due !== null && now > due + graceMs(env)) {
-    out.push({ text: formatSilence(plan, contact, due, tz, lang), silent: false, log: "plan: silence alert" });
+    out.push({ text: formatSilence(plan, contact, due, tz, lang, env), silent: false, log: "plan: silence alert" });
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
   }
   if (!plan.deadlineAlerted && now > plan.deadline + graceMs(env)) {
-    out.push({ text: formatDeadline(plan, contact, tz, lang), silent: false, log: "plan: deadline alert" });
+    out.push({ text: formatDeadline(plan, contact, tz, lang, env), silent: false, log: "plan: deadline alert" });
     plan.deadlineAlerted = true;
   }
   // A plan nobody closed ends a week after its deadline, quietly.

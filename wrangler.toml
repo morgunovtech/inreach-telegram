@@ -18,7 +18,7 @@ workers_dev = false
 crons = ["* * * * *"]
 
 # Key «state»: the newest point's time, message ids, the month's event ids by
-# kind, the trip plan, whether tracking is on, the last contact and position. Key «heard»: the time and
+# kind, the trip plan, whether tracking is on, the last SOS's times, the last contact and position. Key «heard»: the time and
 # position of the last mail. Nothing else of the feed or the messages.
 [[kv_namespaces]]
 binding = "STATE"
@@ -47,6 +47,9 @@ SILENCE_GRACE_MIN = "30"
 # tells the group by itself, without a plan. Keep it above two send intervals
 # (2 h here), so that one missed point is not an alarm. «0» turns it off.
 TRACK_SILENCE_HOURS = "5"
+# The rescue number every alarm tells the group to call. 112 reaches the
+# services of the country the caller is in.
+RESCUE_PHONE = "112"
 # Optional: the owner's Telegram user id. Without it, the first /start in a
 # private chat with the bot makes its sender the owner.
 # TELEGRAM_OWNER_ID = ""

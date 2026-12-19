@@ -10,7 +10,7 @@
 
 import { trackingState } from "./feed.js";
 import { langOf, t } from "./i18n.js";
-import { formatDuration, graceMs, lastPlace } from "./plan.js";
+import { formatDuration, graceMs, lastPlace, rescueLines } from "./plan.js";
 import { esc, formatTime } from "./telegram.js";
 
 const MINUTE = 60_000;
@@ -115,7 +115,7 @@ export function watchTrack(state, env, now, planBack = false) {
     t(lang, "trackSilence", time(heard)),
     t(lang, "trackSilenceWhy", formatDuration(quiet, lang)),
     lastPlace(state.contact, tz, lang),
-    t(lang, "trackSilenceDo"),
+    ...rescueLines("trackSilenceDo", "rescueSilent", time(heard), state.contact, env, lang),
     t(lang, "notSos"),
   ].join("\n");
   return [{ text, silent: false, log: "track: silence alert" }];
