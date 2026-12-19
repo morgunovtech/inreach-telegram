@@ -3,7 +3,7 @@
 ## 1.2.1 — 2026-12-19
 
 - A MapShare invitation (*Tracking → Share With* on the device) no longer reaches the group as Garmin wrote it, with the map's link and its access code. The card has the sender's name, the typed text, the time and, while a live location is running, a line that points to it; «no coordinates in the mail» is not said, because an invitation never has them.
-- The access code set in `MAPSHARE_PASSWORD` is replaced with `•••` in the text of any mail, so a mail of an unknown shape does not show it either.
+- The access code set in `MAPSHARE_PASSWORD` is replaced with `•••` in the text and the sender's name of any mail, so a mail of an unknown shape does not show it either.
 - Garmin's closing paragraph «To learn more about MapShare…» is cut like its other closing lines.
 - An invitation is counted as a paid message, also when its text is one of the check-in texts. The log line gains `mapshare-invite`.
 

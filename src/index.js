@@ -12,7 +12,7 @@
 import PostalMime from "postal-mime";
 
 import { checkGarmin } from "./auth.js";
-import { hideSecret, parseInreach } from "./parse.js";
+import { parseInreach } from "./parse.js";
 import { checkinTexts, isCheckinText } from "./feed.js";
 import { langOf } from "./i18n.js";
 import { HEARD_KEY, loadState, mailKey, runCron } from "./scheduled.js";
@@ -41,8 +41,7 @@ export default {
     }
 
     const body = mail.text || htmlToText(mail.html || "");
-    const parsed = parseInreach(body, mail.subject || "");
-    parsed.message = hideSecret(parsed.message, env.MAPSHARE_PASSWORD);
+    const parsed = parseInreach(body, mail.subject || "", env.MAPSHARE_PASSWORD);
     const date = mail.date ? new Date(mail.date) : new Date();
     const { lang, live } = await readChat(env);
     const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live }, env, fetchImpl);

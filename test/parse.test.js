@@ -180,3 +180,22 @@ test("hideSecret hides the access code as a whole word, whatever is in it", () =
   assert.equal(hideSecret("a.b axb", "a.b"), "••• axb");
   assert.equal(hideSecret("text", undefined), "text");
 });
+
+test("an invitation in an unknown language hides the code without MAPSHARE_PASSWORD", () => {
+  const body = BODY_INVITE.replace("Test Hiker is sharing their location at the", "Test Hiker teilt den Standort:");
+  for (const label of ["Passwort:", "Mot de passe :"]) {
+    const p = parseInreach(body.replace("Password:", label));
+    assert.equal(p.invite, true);
+    assert.equal(p.message, `${label} •••\n\nВыхожу на маршрут!`);
+  }
+  assert.equal(parseInreach(BODY_INVITE.replace("Password:", "Password :")).message, "Выхожу на маршрут!");
+});
+
+test("the code is hidden before the text is cut, and in the name", () => {
+  const code = "made-up-code";
+  const p = parseInreach(`${"x".repeat(1992)} ${code}\n`, `MapShare access from Test Hiker, password ${code}`, code);
+  assert.ok(p.message.endsWith("x •••"));
+  assert.equal(p.name, "Test Hiker, password •••");
+  const long = parseInreach("Hi\n", `from ${"y".repeat(55)} ${code}`, code);
+  assert.doesNotMatch(long.name, /made/);
+});
