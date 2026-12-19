@@ -174,9 +174,9 @@ test("a typed text that starts with «To learn more» is kept", () => {
   assert.equal(p.message, "Ok\n\nTo learn more about the route call Ann");
 });
 
-test("hideSecret hides the access code as a whole word, whatever is in it", () => {
+test("hideSecret hides the access code wherever it stands, whatever is in it", () => {
   assert.equal(hideSecret("Passwort: a.b$c(1", "a.b$c(1"), "Passwort: •••");
-  assert.equal(hideSecret("код код1 кодекс", "код"), "••• код1 кодекс");
+  assert.equal(hideSecret("код код1 кодекс", "код"), "••• •••1 •••екс");
   assert.equal(hideSecret("a.b axb", "a.b"), "••• axb");
   assert.equal(hideSecret("text", undefined), "text");
 });
@@ -198,4 +198,30 @@ test("the code is hidden before the text is cut, and in the name", () => {
   assert.equal(p.name, "Test Hiker, password •••");
   const long = parseInreach("Hi\n", `from ${"y".repeat(55)} ${code}`, code);
   assert.doesNotMatch(long.name, /made/);
+});
+
+test("a reply link typed in an invitation does not bring its code back", () => {
+  for (const typed of ["Previous message: https://inreachlink.com/Old123", "Was here:\nhttps://inreachlink.com/Old123"]) {
+    const p = parseInreach(BODY_INVITE.replace("Выхожу на маршрут!", typed));
+    assert.equal(p.invite, true);
+    assert.equal(p.message, typed);
+    assert.equal(p.replyUrl, null);
+  }
+});
+
+test("a typed text that reads like Garmin's closing lines stays in the invitation", () => {
+  for (const typed of ["Do not reply until tomorrow", "Do not reply until tomorrow\n\nBack at 9"]) {
+    assert.equal(parseInreach(BODY_INVITE.replace("Выхожу на маршрут!", typed)).message, typed);
+  }
+});
+
+test("the code under a full-width colon or on the next line is hidden too", () => {
+  const body = BODY_INVITE.replace("Test Hiker is sharing their location at the MapShare website:", "位置 MapShare：");
+  for (const line of ["パスワード：made-up-code", "Passwort:\nmade-up-code"]) {
+    const p = parseInreach(body.replace("Password: made-up-code", line));
+    assert.equal(p.invite, true);
+    assert.doesNotMatch(p.message, /made-up-code/);
+    assert.match(p.message, /Выхожу на маршрут!$/);
+  }
+  assert.equal(parseInreach(BODY_INVITE.replace("Password: made", "Password:\nmade")).message, "Выхожу на маршрут!");
 });

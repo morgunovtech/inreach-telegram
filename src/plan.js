@@ -151,7 +151,7 @@ export function formatPlanSet(plan, timeZone, lang = "ru") {
   ].join("\n");
 }
 
-function lastPlace(contact, timeZone, lang) {
+export function lastPlace(contact, timeZone, lang) {
   if (!contact || contact.lat === null || contact.lat === undefined) return t(lang, "noPlace");
   const lat = Number(contact.lat).toFixed(5);
   const lon = Number(contact.lon).toFixed(5);
@@ -220,7 +220,7 @@ export function dueAt(plan, contact) {
   return null;
 }
 
-function grace(env) {
+export function graceMs(env) {
   const n = Number.parseFloat(env.SILENCE_GRACE_MIN);
   return (Number.isFinite(n) && n >= 0 ? n : 30) * MINUTE;
 }
@@ -240,13 +240,13 @@ export function watchPlan(state, env, now) {
     plan.silentSince = null;
   }
   const due = dueAt(plan, contact);
-  if (!plan.alerted && due !== null && now > due + grace(env)) {
+  if (!plan.alerted && due !== null && now > due + graceMs(env)) {
     out.push({ text: formatSilence(plan, contact, due, tz, lang), silent: false, log: "plan: silence alert" });
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
   }
-  if (!plan.deadlineAlerted && now > plan.deadline + grace(env)) {
+  if (!plan.deadlineAlerted && now > plan.deadline + graceMs(env)) {
     out.push({ text: formatDeadline(plan, contact, tz, lang), silent: false, log: "plan: deadline alert" });
     plan.deadlineAlerted = true;
   }

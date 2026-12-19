@@ -14,7 +14,8 @@
 
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
 import { PLAN_START, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
-import { call, esc } from "./telegram.js";
+import { call, esc, formatTime } from "./telegram.js";
+import { disarm, trackDue } from "./track.js";
 
 export const buttons = (lang) => ({
   plan: t(lang, "btnPlan"),
@@ -128,9 +129,23 @@ async function handle(state, env, now, msg, fetchImpl) {
 
   if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
   if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
-  if (is(text, "btnStatus", "/status")) return answer(formatStatus(state.plan, state.contact, now, tz, lang));
+  if (is(text, "btnStatus", "/status")) {
+    const due = trackDue(state, env);
+    const track = due ? `\n\n${t(lang, "trackArmed", esc(formatTime(new Date(due), tz, lang)))}` : "";
+    return answer(formatStatus(state.plan, state.contact, now, tz, lang) + track);
+  }
   if (is(text, "btnBack", "/back")) {
-    if (!state.plan) return answer(t(lang, "noPlanToClose"));
+    // Back home with the track still on, or the device switched off without
+    // Stop Tracking: the track's alarm is quiet until the next point.
+    const armed = Boolean(state.tracking?.on);
+    const told = disarm(state, now);
+    if (!state.plan) {
+      if (!told) return answer(t(lang, armed ? "trackDisarmed" : "noPlanToClose"));
+      const who = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
+      await toGroup(env, t(lang, "groupBackTrack", esc(who)), true, fetchImpl);
+      console.log("track: closed by the owner");
+      return answer(t(lang, "trackClosedToOwner"));
+    }
     const name = state.plan.name;
     state.plan = null;
     await toGroup(env, t(lang, "groupBack", esc(name)), true, fetchImpl);

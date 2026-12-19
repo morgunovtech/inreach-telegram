@@ -42,11 +42,12 @@ const BOILERPLATE =
   /^(View the location|Do not reply|This message was sent|To learn more about (?:MapShare|(?:the )?inReach)|Посмотреть|Не отвечайте|Это сообщение)/i;
 // The invitation's first line: the brand name and the link stay the same in
 // every language, the words around them may not.
-const INVITE = /^\s*[^\n]{0,200}MapShare[^\n]{0,200}:\s*(?:https:\/\/share\.garmin\.com\/[\w-]+\s*)+/i;
-const INVITE_PASSWORD = /^\s*(?:Password|Passcode|Access code|Пароль|Код доступа)[ \t]*:[^\n]*/i;
+const INVITE = /^\s*[^\n]{0,200}MapShare[^\n]{0,200}[:：]\s*(?:https:\/\/share\.garmin\.com\/[\w-]+\s*)+/i;
+const INVITE_PASSWORD = /^\s*(?:Password|Passcode|Access code|Пароль|Код доступа)[ \t]*[:：][ \t]*\n?[^\n]*/i;
 // The same line under a label the parser does not know («Passwort:»).
-const INVITE_LABELED = /^(\s*[^\n:]{1,40}:)[^\n]+/;
+const INVITE_LABELED = /^(\s*[^\n:：]{1,40}[:：])[ \t]*\n?[^\n]+/;
 const INVITE_NAME = /^\s*(.{1,64}?) is sharing /i;
+const NO_REPLY = /^(Do not reply|Не отвечайте)/i;
 const SUBJECT_NAME = /(?:inReach message from|from|от)\s+(.+)$/i;
 const TEXT_LIMIT = 2000;
 
@@ -56,8 +57,8 @@ export function parseInreach(body, subject = "", secret = "") {
   const lines = text.split("\n");
 
   const reply = lastMatch(text, REPLY_LINK);
-  const invite = reply ? null : INVITE.exec(text);
-  if (invite) return parseInvite(lines, invite[0], subject, secret);
+  const invite = INVITE.exec(text);
+  if (invite && !(reply && isMessage(text, reply, invite[0]))) return parseInvite(text.slice(invite[0].length), invite[0], subject, secret);
 
   const replyUrl = reply ? reply[0] : null;
   // Garmin's block starts at the line that introduces the reply link.
@@ -83,6 +84,16 @@ export function parseInreach(body, subject = "", secret = "") {
   };
 }
 
+// A mail that opens like an invitation but has a reply link: Garmin puts its
+// own link alone on a line, and then it is a message whose text mentions the
+// map. A link typed into an invitation does not make it one, and Garmin's own
+// invitation wording with the password line is an invitation whatever is typed.
+function isMessage(text, reply, head) {
+  if (INVITE_NAME.test(head) && INVITE_PASSWORD.test(text.slice(head.length))) return false;
+  const start = text.lastIndexOf("\n", reply.index) + 1;
+  return text.slice(start).split("\n", 1)[0].trim() === reply[0];
+}
+
 // Hidden first, cut second: a cut through the code would leave its start.
 function visible(text, secret) {
   return hideSecret(text, secret).trim().slice(0, TEXT_LIMIT);
@@ -91,15 +102,15 @@ function visible(text, secret) {
 // Only the typed text is kept: the group has the live location, so it needs
 // neither the map's link nor its access code. Numbers in the text are text,
 // not a position.
-function parseInvite(lines, head, subject, secret) {
-  let rest = lines.slice(0, boilerplateStart(lines)).join("\n").slice(head.length);
+function parseInvite(tail, head, subject, secret) {
+  let rest = tail;
   const name = INVITE_NAME.exec(head);
   if (INVITE_PASSWORD.test(rest)) rest = rest.replace(INVITE_PASSWORD, "");
   // In Garmin's English wording every label is known, so another «label: value»
   // is typed text. In an unknown wording it may be the code: the value is hidden.
   else if (!name) rest = rest.replace(INVITE_LABELED, "$1 •••");
   return {
-    message: visible(rest, secret),
+    message: visible(typedText(rest), secret),
     lat: null,
     lon: null,
     replyUrl: null,
@@ -108,13 +119,23 @@ function parseInvite(lines, head, subject, secret) {
   };
 }
 
+// What is left of an invitation without Garmin's closing lines. The first
+// paragraph is the typed one even when it reads like them («Do not reply until
+// tomorrow»), as long as Garmin's own «Do not reply…» still follows it.
+function typedText(rest) {
+  const lines = rest.trim().split("\n");
+  const end = boilerplateStart(lines);
+  const footerOnly = BOILERPLATE.test(lines[0].trim()) && !lines.slice(end).some((l) => NO_REPLY.test(l.trim()));
+  return footerOnly ? "" : lines.slice(0, end).join("\n");
+}
+
 // The code set in MAPSHARE_PASSWORD is hidden whatever mail carries it: the
-// wording of a mail may change, the code itself is known to the Worker.
+// wording of a mail may change, the code itself is known to the Worker. Also
+// inside a longer word: part of a word lost is better than the code shown.
 export function hideSecret(text, secret) {
   const code = String(secret || "").trim();
   if (!code) return String(text || "");
-  const literal = code.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-  return String(text || "").replace(new RegExp(String.raw`(?<![\p{L}\p{N}])${literal}(?![\p{L}\p{N}])`, "gu"), "•••");
+  return String(text || "").replaceAll(code, "•••");
 }
 
 export function findCoordinates(text) {
