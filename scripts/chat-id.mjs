@@ -53,6 +53,9 @@ if (chats.size === 0) {
   console.log("No chats yet: send /start@<bot_username> in the group, then run again.");
   process.exit(4);
 }
+// A title is whatever whoever added the bot typed: control and direction
+// characters (terminal escapes, a tab or a line break) become spaces.
+const printable = (s) => String(s).replace(/[\p{Cc}\p{Cf}]/gu, " ");
 for (const c of chats.values()) {
-  console.log(`${c.id}\t${c.type}\t${c.title || [c.first_name, c.last_name].filter(Boolean).join(" ")}`);
+  console.log(`${c.id}\t${c.type}\t${printable(c.title || [c.first_name, c.last_name].filter(Boolean).join(" "))}`);
 }

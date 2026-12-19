@@ -115,3 +115,22 @@ test("a link in the sender's name is defanged too", () => {
   assert.ok(html.includes("hxxps://evil[.]example"));
   assert.ok(!html.includes("https://evil.example"));
 });
+
+test("defang breaks a bare host too: Telegram makes a link of it without a scheme", () => {
+  assert.equal(defang("go to evil.com/login now"), "go to evil[.]com/login now");
+  assert.equal(defang("www.evil.example"), "www[.]evil[.]example");
+  assert.equal(defang("write me at someone@evil.com"), "write me at someone@evil[.]com");
+  assert.equal(defang("сайт пример.рф"), "сайт пример[.]рф");
+  assert.equal(defang("Ok.Camp at the lake"), "Ok[.]Camp at the lake");
+});
+
+test("defang leaves numbers, coordinates and sentences alone", () => {
+  for (const s of ["Camp at 3.5km, ETA 18.00", "42.123456, 70.654321", "I'm checking in. Everything is OK.", "e.g. tea", "v1.2 ok"]) {
+    assert.equal(defang(s), s);
+  }
+});
+
+test("a bare host in the text is not clickable in the message", () => {
+  const html = formatMessage({ ...PARSED, message: "see evil.com/x" }, WHEN);
+  assert.match(html, /<blockquote>see evil\[\.\]com\/x<\/blockquote>/);
+});
