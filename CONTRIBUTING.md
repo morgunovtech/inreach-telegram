@@ -19,12 +19,12 @@ npm audit --audit-level=high
 
 CI runs the same, plus a gitleaks scan.
 
-- `src/index.js` is the entry: `email` (Garmin's mail) and `scheduled` (the cron). The mail is checked in `src/auth.js`, parsed in `src/parse.js` and posted in `src/telegram.js`; the feed is `src/feed.js`, the estimate `src/estimate.js`, the trip plan `src/plan.js`, the bot's private chat `src/bot.js`; every text the chat sees is in `src/i18n.js`.
+- `src/index.js` is the entry: `email` (Garmin's mail) and `scheduled` (the cron, `src/scheduled.js`: the live location and the pinned estimate). The mail is checked in `src/auth.js`, parsed in `src/parse.js` and posted in `src/telegram.js`; the feed is `src/feed.js`, the estimate `src/estimate.js`, the trip plan `src/plan.js`, the track's alarm `src/track.js`, the SOS signal `src/sos.js`, the bot's private chat `src/bot.js`; every text the chat sees is in `src/i18n.js`.
 - Text from a mail is data: escape it, cut direction marks, defang links, keep previews off.
 - Telegram failing on the text throws (Garmin retries the mail); failing on the pin only logs (a retry would duplicate the text).
 - Logs never hold message text, a position or an address. KV is written only when the state changed.
 - Plan prices live in `wrangler.toml` `[vars]`, never in code; the estimate always says that Garmin's bill is the truth.
-- Every text about the silence watch says it is not SOS.
+- Every alarm of the silence watch and of the track says it is not SOS; the SOS message says the bot calls nobody.
 - The bot speaks English and Russian: a new text goes into `src/i18n.js` in both languages, under the same key (`test/i18n.test.js` checks the keys and that no English text has a Cyrillic letter). README.md shows the English button texts, README.ru.md the Russian ones; keep both in step with the code.
 - Test fixtures use made-up names and positions.
 
