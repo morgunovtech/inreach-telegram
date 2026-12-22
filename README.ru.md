@@ -1,7 +1,5 @@
 # inReach → Telegram
 
-> English version: [README.md](README.md)
-
 Сообщения и координаты с Garmin inReach приходят в закрытую группу Telegram — без приложения Garmin Messenger и без телефона: Cloudflare Worker превращает письмо Garmin в сообщение Telegram с меткой на карте, а ещё ведёт живую геопозицию, пока включён трек, закреплённую оценку расходов и «сигнал при молчании» на время поездки.
 
 **Статус:** v1.3.0, автор пользуется сам с декабря 2026 · **Лицензия:** [MIT](LICENSE) · **English:** [README.md](README.md)
