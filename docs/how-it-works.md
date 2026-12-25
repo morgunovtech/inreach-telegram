@@ -1,0 +1,99 @@
+# How it works
+
+The engineering detail behind the [README](../README.md): what the Worker does with a mail, with the MapShare feed and with the owner's messages, and what it does when something fails. The values in capitals are settings in [`wrangler.toml`](../wrangler.toml); the numbers in brackets are the ones set there.
+
+```
+inReach ──satellite──▶ Garmin ──mail──▶ inreach@sat.example.com
+                                         │  Cloudflare Email Routing
+                                         ▼
+                             Email Worker «inreach-telegram»
+                             checks Garmin's signature, reads text + Lat/Lon
+                                         │  Bot API
+                                         ▼
+                             private Telegram group: text · time · coordinates
+                             · Google / Yandex / OSM links · map pin
+                             · Garmin's reply page link
+
+MapShare feed (access code) ──every 5 min──▶ same Worker (cron, every minute)
+owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest point, message ids,
+                                         │  month's counts, last contact, the trip plan
+                                         ▼
+                             the same group: one live location while tracking
+                             · a pinned spending estimate, edited in place
+                             · the plan, and an alert if contact is overdue
+                             · an alarm when the track goes silent
+                             · an SOS seen in the feed
+```
+
+The device's firmware is not modified. SOS, tracking and the Garmin subscription stay as they were. The Worker only reads the mail Garmin already sends to any e-mail recipient, and the MapShare feed Garmin documents for polling («About inReach KML Feeds» on support.garmin.com).
+
+Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
+
+## The mail
+
+**Garmin mail only.** A mail is accepted only when the header From is `no.reply.inreach@garmin.com` (`ALLOWED_SENDERS`) *and* Cloudflare's own `Authentication-Results` header (the first one; lower ones are written by the sender) shows DMARC or DKIM passing for garmin.com. Anything else is refused with a permanent SMTP error.
+
+**One message, one pin.** The group gets the text, the send time in `TIME_ZONE`, the coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, and Garmin's reply link, then a silent map pin under it. A mail without a GPS position says so and gets no pin. Text from the mail is treated as data: it is escaped, direction marks are cut, typed links are defanged and link previews are off.
+
+**When Telegram fails.** If Telegram rejects the message with a 429 or 5xx, or cannot be reached, the Worker throws, so that Cloudflare answers Garmin with a temporary 4xx and Garmin delivers the mail again later. A 400 (markup) is resent as plain text. A failed pin is only logged, because throwing then would send the text twice.
+
+## A MapShare invitation
+
+The device's *Tracking → Share With* mails the map's link and its access code in plain text. The group gets only the text typed with it, the time and, while a live location is running, a line that points to it. The code set in `MAPSHARE_PASSWORD` is replaced with `•••` in the text and the sender's name of any mail.
+
+## The live location
+
+A cron runs every minute and reads the feed every 5 minutes. The first new track point opens one live location in the group (it rings once) and pins it silently; the previous trip's one is unpinned then. Each new point moves it; nothing moves it otherwise.
+
+It stops when tracking is turned off on the device, or when no point came for `LIVE_STOP_AFTER_MIN` minutes (180: a 2-hour send interval plus an hour's margin; keep it above the interval you use). If Telegram refuses to move it, the bot stops it and starts a new one, silently.
+
+A point without a GPS fix is counted but not shown. A message alone does not open a live location: it has its own pin from the mail.
+
+## The spending estimate
+
+One message in the group, pinned silently and then only edited, so it never notifies. It shows the current month: track points × $0.10, text messages against the 50 included and $0.50 for each one over, check-ins on a line of their own (free), the total over the plan and the plan price, plus last month's total over the plan.
+
+Track points are counted from the MapShare feed. Messages and check-ins are counted from the mail that reaches the Worker, because the feed holds only what was sent to MapShare: a message to an e-mail contact never appears in it. A mail is a check-in when its text is one of the three check-in texts in `CHECKIN_TEXTS` (Garmin does not let them be edited); anything else is a paid message. Quick texts are paid messages, even the one that reads like a check-in; so is a MapShare invitation.
+
+The prices live in `wrangler.toml` `[vars]` and are the ones of the author's Essential plan; set yours. **It is an estimate; Garmin's bill is the truth**, and the message says so:
+
+- messages received on the device, and messages sent only to other recipients (not to the Worker's address), are not counted, whether or not the plan counts them;
+- weather requests never reach the Worker, so they are missing from the estimate although Garmin counts them as messages;
+- the month is the UTC month, while the plan renews on the 1st in Garmin's own time;
+- a reply to a MapShare «Locate» is counted as a track point (keep that option off for viewers);
+- each run reads the last 6 hours, and once a day the whole month is read again and replaces the count;
+- if the feed stops answering, the estimate says since when.
+
+## An SOS in the feed
+
+When the MapShare feed shows an SOS from the device, the group gets one loud message: the last position, the number to call (`RESCUE_PHONE`, 112) and a ready text to read out to the rescuers. One more comes when the SOS is cancelled, or when the feed stops showing it without a cancel (which, the message says, is no all-clear). The live location keeps following the points.
+
+**Do not count on it.** Garmin documents the events «Emergency initiated / confirmed / canceled», but also says that messages sent in SOS mode are omitted from ordinary feeds, and no real SOS has been seen here. No message does not mean no SOS.
+
+## The track's alarm
+
+It needs no plan. While tracking is on and no signal of any kind (a track point, a message, a check-in) came for `TRACK_SILENCE_HOURS` (5; `0` turns the alarm off) hours, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, what to do, the number to call and a text for the rescuers. The next signal gets one more message.
+
+- «Tracking turned off» from the device ends the watch; so does «✅ I'm back», until the next point. After a week of silence the watch ends by itself.
+- With a plan that expects contact more rarely than `TRACK_SILENCE_HOURS`, the alarm waits for the plan's interval plus its grace. A silence the plan's alert has already reported is not reported twice.
+- If Garmin's feed itself has not answered, the bot says quietly that it cannot check, which is not an alarm.
+- A false alarm is possible: in a deep gorge, or when the device is switched off before «tracking turned off» has been sent. Stop tracking first and leave the device on under open sky for a few minutes.
+- With the send interval off no points come, so the alarm does not work then.
+
+## The silence watch
+
+A dead-man's switch for a trip that needs more than the track's alarm. The owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group.
+
+Any sign of life counts as contact: a mail from the device, a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, the plan, the number to call and a text for the rescuers. When contact returns it posts once more, with how long the silence lasted.
+
+If nobody has pressed «✅ I'm back» by the return time (plus the same grace), the group gets one more alert. A plan nobody closed is dropped a week after its return time.
+
+## The language
+
+Everything the bot says (its private chat, the plans and alerts in the group, the device messages, the pinned estimate) is in the chat's language, English or Russian. The first `/start` takes the owner's Telegram language (Russian stays Russian, anything else gets English); `/lang` switches at any time, and the pinned estimate is edited into the new language in place. `BOT_LANG` in `[vars]` (`en` or `ru`) sets the language for a new deployment instead; with neither, the bot speaks Russian. Buttons and plans are understood in both languages.
+
+## What it does not do, and why
+
+- **It does not replace SOS.** The SOS message, the silence watch and the track's alarm only post to the Telegram group. They call nobody, and never reach Garmin's response center (IERCC). An SOS goes to Garmin's response center as before, from the device's SOS button only. An alert also depends on the group reading Telegram, and on Garmin, Cloudflare and Telegram being up.
+- **There is no public page.** The Worker answers no HTTP requests, and the live location goes only to the private group. With the settings from the README's [Setup](../README.md#setup), the MapShare map and its feed need the access code, and viewers can neither message nor locate the device.
+- **There is no Telegram → device channel run by the bot.** Recipients answer on Garmin's reply page, linked in the message, which anyone in the group can open. Driving that page from the bot would be scraping Garmin's site, so it is not done.
