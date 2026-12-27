@@ -15,6 +15,6 @@
     "postal-mime": "4.2.1"
   },
   "devDependencies": {
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   }
 }
