@@ -52,6 +52,8 @@ const ru = {
   replyLink: "Ответить на устройство",
   replyNote: "(страница Garmin)",
   yandexMaps: "Яндекс Карты",
+  notOwner:
+    "⚠️ <b>Возможно, это чужой прибор.</b> Имя отправителя не совпало с тем, что записано в настройках бота. Пока не проверите, не считайте это вестью от своего человека: тревогу о тишине такое сообщение не снимает. Если оно настоящее, проверьте имя в настройках.",
 
   // The bot's private chat.
   btnPlan: "🧭 План",
@@ -183,6 +185,8 @@ const en = {
   replyLink: "Reply to the device",
   replyNote: "(Garmin's page)",
   yandexMaps: "Yandex Maps",
+  notOwner:
+    "⚠️ <b>This may be someone else's device.</b> The sender's name is not the one in the bot's settings. Until you have checked, do not take it as news from your person: it does not quiet the silence alarm. If the message is real, check the name in the settings.",
 
   btnPlan: "🧭 Plan",
   btnBack: "✅ I'm back",

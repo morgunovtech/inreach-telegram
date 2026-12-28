@@ -11,7 +11,7 @@
 // month's spending — and watches the owner's trip plan for silence.
 import PostalMime from "postal-mime";
 
-import { checkGarmin } from "./auth.js";
+import { checkGarmin, checkOwner } from "./auth.js";
 import { parseInreach } from "./parse.js";
 import { checkinTexts, isCheckinText } from "./feed.js";
 import { langOf } from "./i18n.js";
@@ -42,18 +42,21 @@ export default {
 
     const body = mail.text || htmlToText(mail.html || "");
     const parsed = parseInreach(body, mail.subject || "", env.MAPSHARE_PASSWORD);
+    // The mail as it came: with the access code hidden, a check-in text or a
+    // name that contains it would no longer match.
+    const plain = parseInreach(body, mail.subject || "");
+    const owner = checkOwner(plain.name, env.OWNER_NAME);
     const date = mail.date ? new Date(mail.date) : new Date();
     const { lang, live } = await readChat(env);
-    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live }, env, fetchImpl);
-    if (env.STATE) {
-      // Read from the text as it came: with the access code hidden, a check-in
-      // text that contains it would no longer match. An invitation is a paid
-      // message even when its text reads like a check-in.
-      const typed = parseInreach(body).message;
-      await recordMail(env, date, parsed, !parsed.invite && isCheckinText(typed, checkinTexts(env)));
+    const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live, notOwner: owner === "no" }, env, fetchImpl);
+    // Another person's device says nothing about the owner: it must not quiet
+    // the silence watch, and it is not on the owner's bill.
+    if (env.STATE && owner !== "no") {
+      // An invitation is a paid message even when its text reads like a check-in.
+      await recordMail(env, date, parsed, !parsed.invite && isCheckinText(plain.message, checkinTexts(env)));
     }
     console.log(
-      `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"}${parsed.invite ? " mapshare-invite" : ""}`,
+      `delivered (${verdict.reason}): text=${parsed.message ? "yes" : "no"} position=${parsed.lat !== null ? "yes" : "no"} pin=${result.pin ? "yes" : "no"} reply-link=${parsed.replyUrl ? "yes" : "no"} owner=${owner}${parsed.invite ? " mapshare-invite" : ""}`,
     );
   },
 };

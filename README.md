@@ -2,7 +2,7 @@
 
 Your family sees your Garmin inReach messages and position in a private Telegram group, without installing Garmin Messenger. A small Cloudflare Worker that you set up yourself passes the messages on, moves a live location while tracking is on, estimates the month's cost and raises an alarm when the device goes silent. Not an SOS replacement.
 
-**Status:** v1.3.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.4.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -39,10 +39,11 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 | The MapShare invitation's card (since 1.2.1) | | not yet seen in production |
 | The alarm when the track goes silent (since 1.3.0) | | not yet seen in production |
 | The SOS signal (since 1.3.0) | | not yet seen in production |
+| The check of the owner's name (since 1.4.0) | | not yet seen in production |
 
 ## What it does
 
-- **Messages.** Each one arrives with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin. Only mail signed by Garmin is accepted. If Telegram is down, the Worker asks Garmin to deliver the mail again later.
+- **Messages.** Each one arrives with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin. Only mail signed by Garmin is accepted. With `OWNER_NAME` set, a message under another sender's name comes marked «may be someone else's device», without a map pin, and does not quiet the silence alarm. If Telegram is down, the Worker asks Garmin to deliver the mail again later.
 - **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 3 hours.
 - **Spending estimate.** One pinned message shows the month's track points, messages and check-ins, and what they cost over the plan. The prices are settings. It is an estimate; Garmin's bill is the truth.
 - **Alarm when the track goes silent.** Tracking is on and no signal came for 5 hours: the group gets one loud message with the last position, the number to call and a text to read out to the rescuers. No plan is needed.
@@ -64,9 +65,9 @@ The Worker answers no HTTP requests (`workers_dev = false`, no routes) and store
 
 Garmin's reply link (`inreachlink.com`) and the Google, Yandex and OpenStreetMap links are built into the message for people to open; the Worker never calls them.
 
-- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes` (plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, `sos: alert | canceled | gone`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
+- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes owner=yes` (`owner` is `yes`, `no` or `unset`; plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, `sos: alert | canceled | gone`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
 - **What KV holds.** One key `state`: the newest point's time, the ids of the live location and the pinned messages, the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), last month's total and the text of the pinned estimate, the owner's Telegram id, the chat's language, the current plan as you wrote it, whether tracking is on, and the last SOS's times. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. No text of a device message. It is written only when something changed (KV's free plan allows 1000 writes a day).
-- **Secrets** — the bot token, the group's id and the MapShare access code — are Worker secrets, never in the repository.
+- **Secrets** — the bot token, the group's id, the MapShare access code and the owner's name — are Worker secrets, never in the repository.
 
 ## The bot in a private chat
 
@@ -110,7 +111,7 @@ On an ordinary trip there is only *Start Tracking* when you leave and *Stop Trac
 
 ## Setup
 
-The list of what you need is [above](#what-you-need). The examples use the domain `example.com` and the address `inreach@sat.example.com`. `wrangler.toml` holds the author's values — the time zone, the MapShare map's name, the KV namespace id, the plan's prices: replace them with yours.
+The list of what you need is [above](#what-you-need). The examples use the domain `example.com` and the address `inreach@sat.example.com`; make the part before the `@` of yours hard to guess (step 6). `wrangler.toml` holds the author's values — the time zone, the MapShare map's name, the KV namespace id, the plan's prices: replace them with yours.
 
 ```bash
 git clone https://github.com/morgunovtech/inreach-telegram.git
@@ -130,11 +131,15 @@ npm ci --ignore-scripts
    npx wrangler secret put TELEGRAM_BOT_TOKEN
    npx wrangler secret put TELEGRAM_CHAT_ID
    npx wrangler secret put MAPSHARE_PASSWORD
+   npx wrangler secret put OWNER_NAME
    npm run deploy
    ```
+   `OWNER_NAME` is your name as Garmin writes it: take it from the mail's subject, «inReach message from <name>», or from your Garmin account. The group's card shows it after «inReach ·» too, but may change it there (a dot becomes `[.]`, the map's access code `•••`). Upper and lower case do not matter. Garmin signs the mail of every inReach, so without this setting the Worker takes any of them for yours. If you rename your Garmin account, change the setting too: until then your own messages come marked and are not a sign of life. The name is read from Garmin's English and Russian mails (in a MapShare invitation, only the English wording); if your account writes in another language, leave `OWNER_NAME` unset, or every message of yours will come marked.
+
    The cron starts by itself. Right after the deploy, send the bot `/start` in a private chat: the first person to do so becomes its owner (or set `TELEGRAM_OWNER_ID` in `[vars]`), and the bot takes the language of their Telegram app (or `BOT_LANG`, if set). The bot pins the estimate and the live location: in a basic group every member may pin by default; otherwise give the bot the «Pin messages» right.
 6. **Email Routing.** If the domain's own mail lives elsewhere (another provider's MX records), put routing on a subdomain so those records stay untouched:
    - Cloudflare → your domain → Email → Email Routing → Settings → *Subdomains* → add `sat`. This adds MX and SPF records for `sat.example.com` only;
+   - the address: take a random part before the `@`, for example `inreach-` and the output of `openssl rand -hex 8`, and keep it to yourself. A name can be copied by another inReach user, so the unknown address is the real lock ([SECURITY.md](SECURITY.md));
    - the route to the Worker:
      ```bash
      npx wrangler email routing rules create example.com \
@@ -172,7 +177,7 @@ By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves 
 |---|---|---|
 | Telegram bot | @BotFather | `/deletebot` |
 | Private Telegram group with the bot | Telegram | remove the bot or delete the group |
-| Worker `inreach-telegram` with secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MAPSHARE_PASSWORD` and a cron every minute | Cloudflare → Workers & Pages | `npx wrangler delete inreach-telegram` (the cron goes with it) |
+| Worker `inreach-telegram` with secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MAPSHARE_PASSWORD`, `OWNER_NAME` and a cron every minute | Cloudflare → Workers & Pages | `npx wrangler delete inreach-telegram` (the cron goes with it) |
 | KV namespace `inreach-telegram-state` | Cloudflare → Storage & Databases → KV | `npx wrangler kv namespace delete --namespace-id <id from wrangler.toml>` |
 | Email Routing on the subdomain (its MX and SPF records) | Cloudflare → your domain → Email Routing → Settings → Subdomains | remove the subdomain; its DNS records go with it |
 | Routing rule `inreach@sat.example.com` → Worker | Cloudflare → your domain → Email Routing → Routes | `npx wrangler email routing rules delete example.com <rule-id>` |

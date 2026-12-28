@@ -56,8 +56,12 @@ export function mapLinks(lat, lon, lang = "ru") {
   ];
 }
 
-export function formatMessage(parsed, { date, timeZone, lang = "ru", live = false }) {
+// notOwner: the sender's name is not the one in OWNER_NAME (src/auth.js). The
+// message still goes out, since the setting may be the one that is wrong, but
+// it opens with a warning.
+export function formatMessage(parsed, { date, timeZone, lang = "ru", live = false, notOwner = false }) {
   const out = [];
+  if (notOwner) out.push(t(lang, "notOwner"), "");
   out.push(`<b>inReach${parsed.name ? ` · ${esc(defang(parsed.name))}` : ""}</b>`);
   out.push(parsed.message ? `<blockquote>${esc(defang(parsed.message))}</blockquote>` : t(lang, parsed.invite ? "inviteNoText" : "noText"));
   out.push(t(lang, "sent", esc(formatTime(date, timeZone, lang))));
@@ -72,7 +76,7 @@ export function formatMessage(parsed, { date, timeZone, lang = "ru", live = fals
     );
   } else if (!parsed.invite) {
     out.push(t(lang, "noCoords"));
-  } else if (live) {
+  } else if (live && !notOwner) {
     // An invitation never has coordinates; the place is in the chat already.
     out.push(t(lang, "seeLive"));
   }
@@ -108,10 +112,11 @@ export async function call(env, method, payload, fetchImpl = fetch) {
 // Sends the message and the pin. A failed text message throws: the handler
 // lets it through, Cloudflare answers Garmin with a temporary 4xx and Garmin
 // delivers the mail again later. A failed pin only logs — throwing then would
-// bring the text twice.
-export async function deliver(parsed, { date, timeZone, lang, live }, env, fetchImpl = fetch) {
+// bring the text twice. A message that may be from another person's device
+// (notOwner) gets no pin: on the map it would pass for the owner's place.
+export async function deliver(parsed, { date, timeZone, lang, live, notOwner }, env, fetchImpl = fetch) {
   const chatId = env.TELEGRAM_CHAT_ID;
-  const html = formatMessage(parsed, { date, timeZone, lang, live });
+  const html = formatMessage(parsed, { date, timeZone, lang, live, notOwner });
   let sent;
   try {
     sent = await call(
@@ -133,7 +138,7 @@ export async function deliver(parsed, { date, timeZone, lang, live }, env, fetch
     );
   }
 
-  if (parsed.lat === null || parsed.lon === null) return { pin: false };
+  if (notOwner || parsed.lat === null || parsed.lon === null) return { pin: false };
   try {
     await call(
       env,

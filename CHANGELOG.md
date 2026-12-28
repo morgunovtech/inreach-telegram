@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 — 2026-12-28
+
+- The sender's name is checked. Garmin signs the mail of every inReach, so the signature alone does not say whose device wrote. With the new secret `OWNER_NAME` (the name as Garmin writes it, «inReach message from …»), a mail under another name, or without one, reaches the group under a warning that it may be someone else's device, without a map pin. It is not a sign of life for the silence watch and the track's alarm, and is not in the month's count.
+- Such a mail is marked, not dropped: a misspelled setting must not lose a real message.
+- Without `OWNER_NAME` nothing changes. To turn the check on: `npx wrangler secret put OWNER_NAME`.
+- The log line gains `owner=yes | no | unset`, never the name.
+- Docs: use a hard-to-guess address for the Worker, because a name can be copied. The address in the docs is an example one.
+
 ## 1.3.0 — 2026-12-19
 
 - An SOS seen in the MapShare feed goes to the group: one loud message with the last position, the number to call and a text for the rescuers, and one more when it is cancelled. It is a best effort: Garmin says that messages sent in SOS mode are omitted from ordinary feeds. The live location now follows points sent during an SOS too.
@@ -39,7 +47,7 @@
 
 ## 1.0.0 — 2026-12-13
 
-- Cloudflare Email Worker: a message sent from a Garmin inReach to `inreach@sat.morgunov.tech` arrives in a private Telegram group with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin.
+- Cloudflare Email Worker: a message sent from a Garmin inReach to `inreach@sat.example.com` arrives in a private Telegram group with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin.
 - Only Garmin's mail is accepted: header From `no.reply.inreach@garmin.com` and DMARC or DKIM passing for garmin.com in Cloudflare's own `Authentication-Results`; anything else gets a permanent SMTP reject.
 - Telegram down → temporary SMTP failure, Garmin delivers again; a markup error → resent as plain text.
 - Position and reply link are read from Garmin's own lines at the end of the mail, so coordinates, links or a "Do not reply…" typed in the message stay text and never move the pin. Checked on real mail from an inReach Mini 2.

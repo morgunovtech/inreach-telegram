@@ -7,7 +7,8 @@ inReach ──satellite──▶ Garmin ──mail──▶ inreach@sat.example.
                                          │  Cloudflare Email Routing
                                          ▼
                              Email Worker «inreach-telegram»
-                             checks Garmin's signature, reads text + Lat/Lon
+                             checks Garmin's signature and the sender's
+                             name, reads text + Lat/Lon
                                          │  Bot API
                                          ▼
                              private Telegram group: text · time · coordinates
@@ -32,6 +33,16 @@ Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitatio
 ## The mail
 
 **Garmin mail only.** A mail is accepted only when the header From is `no.reply.inreach@garmin.com` (`ALLOWED_SENDERS`) *and* Cloudflare's own `Authentication-Results` header (the first one; lower ones are written by the sender) shows DMARC or DKIM passing for garmin.com. Anything else is refused with a permanent SMTP error.
+
+**Whose device.** Garmin signs the mail of every inReach the same way, so the signature does not say who wrote. The only thing in a mail that names the sender is the name on the Garmin account, in the subject («inReach message from …») or in the first line of a MapShare invitation in English; the reply link is new for every message and the position proves nothing. The Worker compares that name with the secret `OWNER_NAME`: the whole name, ignoring case and extra spaces. It finds the name in Garmin's English and Russian mails; in another language there is no name to compare, so leave the setting out.
+
+| `OWNER_NAME` | The group gets | Sign of life, month's count | Log |
+|---|---|---|---|
+| matches | the message and its pin | yes | `owner=yes` |
+| does not match, or the mail has no name | the message under a warning that it may be someone else's device, no pin | no | `owner=no` |
+| not set | the message and its pin | yes | `owner=unset` |
+
+A message that does not match is delivered on purpose: the setting may be misspelled, or the Garmin account renamed, and a real message must not vanish because of that. It does not count as contact, so a mistake in the setting can bring a false silence alarm rather than hide a real one. Without the setting the Worker behaves as it did before 1.4.0. A name can be copied, so the check does not replace a hard-to-guess address: [SECURITY.md](../SECURITY.md).
 
 **One message, one pin.** The group gets the text, the send time in `TIME_ZONE`, the coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, and Garmin's reply link, then a silent map pin under it. A mail without a GPS position says so and gets no pin. Text from the mail is treated as data: it is escaped, direction marks are cut, typed links are defanged and link previews are off.
 
@@ -84,7 +95,7 @@ It needs no plan. While tracking is on and no signal of any kind (a track point,
 
 A dead-man's switch for a trip that needs more than the track's alarm. The owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group.
 
-Any sign of life counts as contact: a mail from the device, a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, the plan, the number to call and a text for the rescuers. When contact returns it posts once more, with how long the silence lasted.
+Any sign of life counts as contact: a mail from the owner's device ([whose device](#the-mail)), a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, the plan, the number to call and a text for the rescuers. When contact returns it posts once more, with how long the silence lasted.
 
 If nobody has pressed «✅ I'm back» by the return time (plus the same grace), the group gets one more alert. A plan nobody closed is dropped a week after its return time.
 

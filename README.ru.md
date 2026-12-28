@@ -2,7 +2,7 @@
 
 Близкие видят ваши сообщения и координаты с Garmin inReach в закрытой группе Telegram, и Garmin Messenger им не нужен. Небольшой Cloudflare Worker, который вы настраиваете сами, пересылает сообщения, ведёт живую геопозицию, пока включён трек, считает примерные расходы за месяц и поднимает тревогу, когда устройство замолчало. SOS он не заменяет.
 
-**Статус:** v1.3.0, автор пользуется сам с декабря 2026 · **Лицензия:** [MIT](LICENSE) · **English:** [README.md](README.md)
+**Статус:** v1.4.0, автор пользуется сам с декабря 2026 · **Лицензия:** [MIT](LICENSE) · **English:** [README.md](README.md)
 
 <img src="docs/telegram-group.png" width="450" alt="Закрытая группа Telegram так, как в неё пишет бот: закреплённая оценка расходов за месяц, живая геопозиция, сообщение с inReach от Test Hiker со временем отправки, координатами, ссылками на карты и ссылкой для ответа Garmin, и метка на карте под ним. Нарисованный макет, данные выдуманные.">
 
@@ -39,10 +39,11 @@
 | Карточка приглашения MapShare (с 1.2.1) | | в работе ещё не видели |
 | Тревога, когда трек замолчал (с 1.3.0) | | в работе ещё не видели |
 | Сигнал о SOS (с 1.3.0) | | в работе ещё не видели |
+| Проверка имени владельца (с 1.4.0) | | в работе ещё не видели |
 
 ## Что делает
 
-- **Сообщения.** Каждое приходит с текстом, временем отправки, координатами, ссылками на Google Карты, Яндекс Карты и OpenStreetMap, ссылкой Garmin для ответа и меткой на карте. Принимаются только письма с подписью Garmin. Если Telegram недоступен, Worker просит Garmin доставить письмо ещё раз позже.
+- **Сообщения.** Каждое приходит с текстом, временем отправки, координатами, ссылками на Google Карты, Яндекс Карты и OpenStreetMap, ссылкой Garmin для ответа и меткой на карте. Принимаются только письма с подписью Garmin. Если задан `OWNER_NAME`, сообщение под другим именем приходит с пометкой «возможно, это чужой прибор», без метки на карте, и тревогу о тишине не снимает. Если Telegram недоступен, Worker просит Garmin доставить письмо ещё раз позже.
 - **Живая геопозиция.** Пока включён трек, одна закреплённая геопозиция в группе движется с каждой новой точкой. Она гаснет, когда вы выключили трек или точек не было 3 часа.
 - **Оценка расходов.** Одно закреплённое сообщение показывает точки трека, сообщения и check-in за месяц и сколько вышло сверх тарифа. Цены задаются в настройках. Это оценка; правда — счёт Garmin.
 - **Тревога, когда трек замолчал.** Трек включён, а сигнала нет 5 часов: группа получает одно громкое сообщение с последним местом, номером, куда звонить, и текстом для спасателей. План для этого не нужен.
@@ -64,9 +65,9 @@ Worker не отвечает на HTTP-запросы (`workers_dev = false`, м
 
 Ссылка Garmin для ответа (`inreachlink.com`) и ссылки на Google, Яндекс и OpenStreetMap вставляются в сообщение, чтобы их открывали люди; сам Worker к ним не обращается.
 
-- **Логи без содержимого.** В Workers Logs остаётся `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes` (для приглашения ещё `mapshare-invite`) или `refused: <какая проверка не прошла>` — никогда не текст, не координаты и не адреса. Cron пишет `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, `sos: alert | canceled | gone`, раз в день — счётчики месяца по видам и имена незнакомых типов событий. Логи вызовов (строка на письмо с адресами) выключены.
+- **Логи без содержимого.** В Workers Logs остаётся `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes owner=yes` (`owner` — `yes`, `no` или `unset`; для приглашения ещё `mapshare-invite`) или `refused: <какая проверка не прошла>` — никогда не текст, не координаты и не адреса. Cron пишет `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, `sos: alert | canceled | gone`, раз в день — счётчики месяца по видам и имена незнакомых типов событий. Логи вызовов (строка на письмо с адресами) выключены.
 - **Что лежит в KV.** Один ключ `state`: время последней точки, id живой геопозиции и закреплённых сообщений, id событий месяца по видам, последняя связь (время и последнее место с GPS — для сигнала при молчании), итог прошлого месяца и текст закреплённой оценки, id владельца в Telegram, язык чата, текущий план в том виде, как вы его прислали, включён ли трек и время последнего SOS. Второй ключ `heard` — время и место последнего письма, и по ключу на месяц `mail:YYYY-MM` — число сообщений и check-in, пришедших письмом. Текста сообщений с устройства нет. Запись — только когда что-то изменилось (бесплатный тариф KV — 1000 записей в день).
-- **Секреты** — токен бота, id группы и код доступа MapShare — секреты Worker, в репозитории их нет.
+- **Секреты** — токен бота, id группы, код доступа MapShare и имя владельца — секреты Worker, в репозитории их нет.
 
 ## Бот в личке
 
@@ -110,7 +111,7 @@ Worker читает обновления бота через `getUpdates` раз
 
 ## Установка
 
-Что понадобится — [в списке выше](#что-понадобится). В примерах — домен `example.com` и адрес `inreach@sat.example.com`. В `wrangler.toml` — значения автора: часовой пояс, имя карты MapShare, id пространства KV, цены тарифа; замените их своими.
+Что понадобится — [в списке выше](#что-понадобится). В примерах — домен `example.com` и адрес `inreach@sat.example.com`; у своего адреса сделайте часть до `@` трудной для угадывания (шаг 6). В `wrangler.toml` — значения автора: часовой пояс, имя карты MapShare, id пространства KV, цены тарифа; замените их своими.
 
 ```bash
 git clone https://github.com/morgunovtech/inreach-telegram.git
@@ -130,11 +131,15 @@ npm ci --ignore-scripts
    npx wrangler secret put TELEGRAM_BOT_TOKEN
    npx wrangler secret put TELEGRAM_CHAT_ID
    npx wrangler secret put MAPSHARE_PASSWORD
+   npx wrangler secret put OWNER_NAME
    npm run deploy
    ```
+   `OWNER_NAME` — ваше имя так, как его пишет Garmin: возьмите его из темы письма, «inReach message from <имя>», или из аккаунта Garmin. В карточке в группе оно тоже есть, после «inReach ·», но там может измениться (точка превращается в `[.]`, код доступа карты — в `•••`). Большие и маленькие буквы не важны. Garmin подписывает письма всех inReach, поэтому без этой настройки Worker примет за ваше письмо с любого прибора. Переименовали аккаунт Garmin — поменяйте и настройку: до этого ваши же сообщения будут приходить с пометкой и признаком жизни не считаются. Имя читается из английских и русских писем Garmin (в приглашении MapShare — только из английского текста); если ваш аккаунт пишет на другом языке, не задавайте `OWNER_NAME`, иначе с пометкой придёт каждое ваше сообщение.
+
    Cron запускается сам. Сразу после деплоя напишите боту `/start` в личку: кто сделает это первым, тот и владелец (или задайте `TELEGRAM_OWNER_ID` в `[vars]`), и бот берёт язык его приложения Telegram (или `BOT_LANG`, если задан). Бот закрепляет оценку и живую геопозицию: в обычной группе закреплять может каждый участник; иначе дайте боту право «Закреплять сообщения».
 6. **Email Routing.** Если почта самого домена живёт у другого провайдера (его записи MX), включите маршрутизацию на поддомене, чтобы те записи не трогать:
    - Cloudflare → ваш домен → Email → Email Routing → Settings → *Subdomains* → добавить `sat`. Это добавит записи MX и SPF только для `sat.example.com`;
+   - адрес: возьмите случайную часть до `@`, например `inreach-` и вывод `openssl rand -hex 8`, и никому её не показывайте. Имя другой пользователь inReach может скопировать, поэтому настоящий замок — неизвестный адрес ([SECURITY.md](SECURITY.md), на английском);
    - маршрут на Worker:
      ```bash
      npx wrangler email routing rules create example.com \
@@ -172,7 +177,7 @@ CI гоняет те же команды на каждом PR и ещё пров
 |---|---|---|
 | Бот Telegram | @BotFather | `/deletebot` |
 | Закрытая группа Telegram с ботом | Telegram | убрать бота или удалить группу |
-| Worker `inreach-telegram` с секретами `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MAPSHARE_PASSWORD` и cron раз в минуту | Cloudflare → Workers & Pages | `npx wrangler delete inreach-telegram` (cron уходит вместе с ним) |
+| Worker `inreach-telegram` с секретами `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MAPSHARE_PASSWORD`, `OWNER_NAME` и cron раз в минуту | Cloudflare → Workers & Pages | `npx wrangler delete inreach-telegram` (cron уходит вместе с ним) |
 | Пространство KV `inreach-telegram-state` | Cloudflare → Storage & Databases → KV | `npx wrangler kv namespace delete --namespace-id <id из wrangler.toml>` |
 | Email Routing на поддомене (его записи MX и SPF) | Cloudflare → ваш домен → Email Routing → Settings → Subdomains | удалить поддомен; его записи DNS уйдут с ним |
 | Правило `inreach@sat.example.com` → Worker | Cloudflare → ваш домен → Email Routing → Routes | `npx wrangler email routing rules delete example.com <rule-id>` |
