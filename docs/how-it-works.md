@@ -34,7 +34,7 @@ Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitatio
 
 **Garmin mail only.** A mail is accepted only when the header From is `no.reply.inreach@garmin.com` (`ALLOWED_SENDERS`) *and* Cloudflare's own `Authentication-Results` header (the first one; lower ones are written by the sender) shows DMARC or DKIM passing for garmin.com. Anything else is refused with a permanent SMTP error.
 
-**Whose device.** Garmin signs the mail of every inReach the same way, so the signature does not say who wrote. The only thing in a mail that names the sender is the name on the Garmin account, in the subject («inReach message from …») or in the first line of a MapShare invitation; the reply link is new for every message and the position proves nothing. The Worker compares that name with the secret `OWNER_NAME`: the whole name, ignoring case and extra spaces.
+**Whose device.** Garmin signs the mail of every inReach the same way, so the signature does not say who wrote. The only thing in a mail that names the sender is the name on the Garmin account, in the subject («inReach message from …») or in the first line of a MapShare invitation; the reply link is new for every message and the position proves nothing. The Worker compares that name with the secret `OWNER_NAME`: the whole name, ignoring case and extra spaces. It finds the name in Garmin's English and Russian mails; in another language there is no name to compare, so leave the setting out.
 
 | `OWNER_NAME` | The group gets | Sign of life, month's count | Log |
 |---|---|---|---|

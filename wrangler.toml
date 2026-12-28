@@ -6,8 +6,8 @@ compatibility_date = "2026-11-01"
 # map, KV namespace, plan prices). On your own copy, replace them with yours:
 # README, «Setup».
 
-# Mail to its address (inreach@sat.example.com in the docs; the real one is not
-# written in this repository) reaches it through an Email Routing rule
+# Mail to its address (inreach@sat.example.com in the docs; keep yours out of
+# this file) reaches it through an Email Routing rule
 # (README, «Setup»); a cron reads the MapShare feed. It answers no HTTP
 # requests.
 workers_dev = false
@@ -71,7 +71,8 @@ TRACK_POINT_PRICE = "0.10"
 #   TELEGRAM_CHAT_ID   — the private group (or chat) the messages go to
 #   MAPSHARE_PASSWORD  — the MapShare map's access code
 #   OWNER_NAME         — optional: the owner's name as Garmin writes it («inReach
-#                        message from <name>»). Mail from any other name comes
+#                        message from <name>», English and Russian mails only).
+#                        Mail from any other name comes
 #                        marked and is not a sign of life. Without it every mail
 #                        Garmin signed counts as the owner's.
 
