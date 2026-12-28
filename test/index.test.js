@@ -107,7 +107,7 @@ test("a MapShare invitation reaches the chat without the code, the link or Garmi
   assert.equal(lines[1], "<blockquote>Выхожу на маршрут!</blockquote>");
   assert.match(lines[2], /^Отправлено 13 дек/);
   assert.equal(lines[3], "📍 Где сейчас — смотрите живую геопозицию в этом чате.");
-  assert.match(logs.join("\n"), /position=no pin=no reply-link=no mapshare-invite$/m);
+  assert.match(logs.join("\n"), /position=no pin=no reply-link=no owner=unset mapshare-invite$/m);
   assert.doesNotMatch(logs.join("\n"), /made-up-code|TESTMAP|маршрут/);
 });
 

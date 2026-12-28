@@ -38,6 +38,21 @@ export function checkGarmin(headers, headerFrom, allowedSenders) {
   return { ok: false, reason: `not authenticated (${summary(results)})` };
 }
 
+// Garmin signs the mail of every inReach, so the signature does not say whose
+// device wrote. The only thing in a mail that names the sender is the name on
+// the Garmin account: `name` is that one, `ownerName` the setting OWNER_NAME.
+// Any inReach user can give an account the same name, so this tells the owner's
+// device from a stranger's, not from an impostor's: against that one the
+// Worker's address has to stay unknown (SECURITY.md).
+// Returns "yes", "no" or, without the setting, "unset".
+export function checkOwner(name, ownerName) {
+  const owner = normName(ownerName);
+  if (!owner) return "unset";
+  return normName(name) === owner ? "yes" : "no";
+}
+
+const normName = (s) => String(s || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+
 // "mx.cloudflare.net; dkim=pass header.d=garmin.com header.s=x; spf=pass ..."
 export function parseAuthResults(value) {
   const parts = String(value || "")

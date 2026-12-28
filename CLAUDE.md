@@ -10,13 +10,14 @@ General rules for every project (branches and PRs, worktrees, no twins, repos in
 
 ## Deploy
 
-Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm run deploy` from `main` — an agent deploys only after the owner's explicit «да» (`autoMode.soft_deny`). Proof: the *Current Version ID* wrangler prints, then a real message from the device in the group and, with tracking on, the live location moving there. Email Routing (subdomain `sat.morgunov.tech`, rule `inreach@sat.morgunov.tech` → Worker) is a zone change: owner's «да» first. Never touch the apex `morgunov.tech` MX — the owner's mail is at Proton.
+Cloudflare Email Worker `inreach-telegram`, deployed by hand by the owner: `npm run deploy` from `main` — an agent deploys only after the owner's explicit «да» (`autoMode.soft_deny`). Proof: the *Current Version ID* wrangler prints, then a real message from the device in the group and, with tracking on, the live location moving there. Email Routing (in the docs: subdomain `sat.example.com`, rule `inreach@sat.example.com` → Worker) is a zone change: owner's «да» first. The real address is a secret like a token: never in git, a PR, an issue, a log or a report; find it with `npx wrangler email routing rules list <zone>`. Never touch the zone's apex MX — the owner's mail is at Proton.
 
 ## Conventions
 
 - Logs never hold the text of a message, a position or an address: only what happened (`delivered …`, `refused: <check>`, Telegram's error).
 - Text from a mail is data: escaped, direction marks cut, typed links defanged, previews off (`~/BOT_PRINCIPLES.md`, «Чужой текст»). Only links the Worker builds, plus Garmin's reply link matched by a strict pattern, are clickable.
 - Telegram failure on the text → throw (Garmin retries); failure on the pin → log only (a retry would duplicate the text).
+- Garmin's signature is not the owner's: only mail that `checkOwner` did not answer «no» to may count as a sign of life. A mail that fails it is delivered marked, never dropped. Docs say plainly that a name can be copied and the address is the lock.
 - No public page: MapShare stays behind its access code, viewers cannot message or locate. The live location goes only to the private group. No Telegram → device channel through Garmin's reply page (scraping); MapShare is read only through its documented KML feed, never by scraping explore.garmin.com. SOS is not touched.
 - The silence watch, the track's alarm and the SOS signal only post to the group; every alarm says it is not SOS and does not reach Garmin's response center (the SOS message: that the bot calls nobody), and a loud one names the number to call (`RESCUE_PHONE`). The bot answers only its owner, only in a private chat; in the group no keyboard and no answers (`~/BOT_PRINCIPLES.md`).
 - The cron writes KV only when the state changed (the free plan allows 1000 writes a day). KV holds only the last contact's time and position, the trip plan, whether tracking is on, the last SOS's times, message ids and counters; never message text.
