@@ -232,13 +232,45 @@ test("updated between trips: a track that was off already is cleaned all the sam
   assert.match(rest(w), /похода нет/);
 });
 
-test("updated after a trip that «I'm back» had ended: the old map goes, the post says no trip", async () => {
-  const w = world({ tracking: { on: false, time: T0 - HOUR } });
-  patch(w, { livePins: [33], pinned: { messageId: 7, text: "old" }, contact: { time: T0 - 2 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - HOUR } });
-  await w.run(T0);
-  assert.deepEqual(deleted(w), [33]);
-  assert.ok(sent(w, "unpinChatMessage").some((p) => p.message_id === 33));
+// 1.5.0 kept of «I'm back» only that tracking is off, and left the map pinned.
+const backIn150 = { tracking: { on: false, time: T0 - HOUR } };
+const oldMap = {
+  livePins: [33],
+  pinNext: 33,
+  pinned: { messageId: 7, text: "old" },
+  contact: { time: T0 - 2 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - 2 * HOUR },
+};
+
+test("updated days after «I'm back»: the old map is unpinned for good, the post says no trip", async () => {
+  const no = { status: 400, body: { ok: false, description: "Bad Request: message can't be deleted" } };
+  const w = world({ ...backIn150, tg: { deleteMessages: no, deleteMessage: no } });
+  patch(w, oldMap);
+  for (const m of [0, 5, 10]) await w.run(T0 + m * MIN);
+  assert.ok(deleted(w).includes(33));
+  assert.deepEqual(sent(w, "unpinChatMessage").map((p) => p.message_id), [33]);
+  assert.ok(!sent(w, "pinChatMessage").some((p) => p.message_id === 33));
   assert.equal(rest(w), t("ru", "restPlain"));
+});
+
+test("updated minutes after «I'm back», the map still running: it goes too", async () => {
+  const w = world(backIn150);
+  patch(w, { ...oldMap, live: { messageId: 33, time: T0 - 2 * HOUR } });
+  await w.run(T0);
+  assert.ok(deleted(w).includes(33));
+  assert.equal(w.state().live, null);
+  assert.equal(rest(w), t("ru", "restPlain"));
+});
+
+test("updated after «I'm back» with an SOS open or the feed down: the old map stays", async () => {
+  const sos = { sos: { from: T0 - 9 * HOUR, declared: T0 - 30 * MIN, since: T0 - 30 * MIN, told: "sos" } };
+  for (const [more, feed] of [[sos, []], [{}, 503]]) {
+    const w = world(backIn150);
+    patch(w, { ...oldMap, ...more });
+    w.feed = feed;
+    await w.run(T0);
+    await w.run(T0 + HOUR);
+    assert.ok(!deleted(w).includes(33));
+  }
 });
 
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {

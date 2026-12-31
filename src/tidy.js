@@ -7,12 +7,11 @@
 //          «note»: an alarm, its end, «is back»; it may go in the middle of a long
 //          trip too, before it is two days old. «trip»: a plan, an SOS; it goes
 //          only when the trip is over
-//   back — the owner said «I'm back»: { time, name }
+//   back — the owner said «I'm back»: { time, name }; no name: before 1.6.0
 //   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
-//   rest — what it says after a trip: { name, time } or { stop }
-//   old  — a state saved before 1.6.0 is being moved over
+//   rest — what it says after a trip: { name, time }, { stop }, or {}: no trip
 // The device's messages are posted by the mail handler, which must not write
 // `state`: each has a KV key «sent:<id>» that expires by itself.
 
@@ -95,8 +94,10 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
 async function moveOver(state, env, fetchImpl) {
   if (state.pinned) {
     state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
-    state.tidy.old = true;
     delete state.pinned;
+    // All it kept of «I'm back» is that tracking is off, but not by a stop.
+    const s = state.tracking;
+    if (hasMap(state) && !state.plan && s && !s.on && !s.id && !s.gaveUp) state.tidy.back = { time: s.time };
   }
   const lang = langOf(env, state);
   if (state.live && state.live.face !== lang) {
@@ -123,15 +124,6 @@ async function moveOver(state, env, fetchImpl) {
   }
   delete state.guide;
   delete state.guideFor;
-  // «I'm back» of an older version left the last map pinned, and no other sign.
-  if (!state.tidy.old) return;
-  const { tracking: s, livePins } = state;
-  if (livePins?.length && !inTrip(state) && !state.tidy.back && s && !s.id && !s.gaveUp) {
-    if (!(await unpinAll(env, livePins, fetchImpl))) return;
-    queueDelete(state, livePins);
-    delete state.livePins;
-  }
-  delete state.tidy.old;
 }
 
 // Before a deletion: what is too old to delete is at least not pinned. False:
@@ -194,7 +186,8 @@ async function clean(state, env, now, fetchImpl) {
   }
   // The post first: after a stop without «I'm back» it holds the last place,
   // and nothing goes before the group has that.
-  s.rest = s.back ? { ...s.back } : { stop: state.tracking.time };
+  s.rest = { stop: state.tracking?.time };
+  if (s.back) s.rest = s.back.name ? { ...s.back } : {};
   if (!(await writePost(state, env, fetchImpl))) {
     delete s.rest;
     return;
@@ -242,12 +235,12 @@ function postText(state, env) {
   // Above all: never «all is well» over an SOS nobody cancelled.
   if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0))) return t(lang, "restSos");
   if (rest?.time) return t(lang, "restBack", esc(rest.name), time(rest.time));
-  if (rest) {
+  if (rest?.stop) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
     return `${head}\n${lastPlace(state.contact, tz, lang)}`;
   }
-  if (hasMap(state)) return t(lang, "restTrip");
-  if (inTrip(state)) return t(lang, "restNoMap");
+  if (!rest && hasMap(state)) return t(lang, "restTrip");
+  if (!rest && inTrip(state)) return t(lang, "restNoMap");
   return t(lang, "restPlain");
 }
 
