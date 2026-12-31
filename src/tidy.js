@@ -12,6 +12,7 @@
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
 //   mails — ids of the device's messages found at the clean-up, for the second look
+//   settled — an SOS older than this is history, though nothing was cleaned yet
 //   old  — saved before 1.6.0, the feed not read since
 //   rest — what it says after a trip: a copy of `back`, or { stop }
 // The device's messages are posted by the mail handler, which must not write
@@ -71,7 +72,7 @@ export function hasTrip(state) {
       state.livePins?.length ||
       s.sent?.some((m) => m.kind !== "note") ||
       s.rest?.stop ||
-      sosOpen(state.sos, s.closedAt) ||
+      sosOpen(state.sos, history(s)) ||
       (state.contact?.time || 0) > (s.cleanedAt || 0),
   );
 }
@@ -114,7 +115,10 @@ function findOldBack(state, now) {
   const s = state.tracking;
   if (hasMap(state) && !state.plan && !s.on && !s.id && !s.gaveUp && !state.tidy.back) {
     if (now - s.time < LAST_CALL) state.tidy.back = { time: s.time };
-    else s.id = "0";
+    else {
+      s.id = "0";
+      state.tidy.settled = s.time;
+    }
   }
   delete state.tidy.old;
 }
@@ -158,6 +162,8 @@ async function unpinAll(env, ids, fetchImpl) {
   return true;
 }
 
+// An SOS from before this is over, cancelled or not.
+const history = (s) => Math.max(s?.closedAt || 0, s?.settled || 0);
 const inTrip = ({ live, plan, tracking }) => Boolean(live || plan || tracking?.on);
 const hasMap = ({ live, livePins }) => Boolean(live || livePins?.length);
 const alarmOpen = ({ plan, tracking }) => Boolean(plan?.alerted || plan?.deadlineAlerted || tracking?.alerted);
@@ -165,7 +171,7 @@ const alarmOpen = ({ plan, tracking }) => Boolean(plan?.alerted || plan?.deadlin
 function dropOld(state, now) {
   const s = state.tidy;
   if (!s.sent) return;
-  const quiet = !alarmOpen(state) && !sosOpen(state.sos, s.closedAt);
+  const quiet = !alarmOpen(state) && !sosOpen(state.sos, history(s));
   const left = [];
   for (const m of s.sent) {
     const age = now - m.time;
@@ -179,8 +185,8 @@ function dropOld(state, now) {
 // after its last sign, with the owner back, it is history: Garmin may never show
 // the cancel. One that came after «I'm back» holds until it is said again.
 export function sosHolds(state, now) {
-  const { closedAt = 0, back } = state.tidy || {};
-  return sosOpen(state.sos, Math.max(closedAt, Math.min(now - 24 * HOUR, back?.time ?? now))) === "sos";
+  const { back } = state.tidy || {};
+  return sosOpen(state.sos, Math.max(history(state.tidy), Math.min(now - 24 * HOUR, back?.time ?? now))) === "sos";
 }
 
 // Never while anybody may still need what is in the group: a plan, an alarm or
@@ -191,7 +197,7 @@ function isOver(state, now) {
   if (s.back) {
     return now - s.back.time >= BACK_DELAY_MIN * MINUTE && !sosHolds(state, now);
   }
-  if (state.live || sosOpen(state.sos, s.closedAt)) return false;
+  if (state.live || sosOpen(state.sos, history(s))) return false;
   if (!tripStopped(state) || state.tracking.time <= (s.closedAt || 0)) return false;
   return now - Math.max(state.tracking.time, state.contact?.time || 0) >= AFTER_STOP;
 }
@@ -234,6 +240,7 @@ async function clean(state, env, now, fetchImpl) {
   state.restartSince = null;
   state.rested = undefined;
   s.closedAt = s.back?.time ?? state.tracking.time;
+  delete s.settled;
   s.cleanedAt = now;
   s.mails = mails.map((m) => m.id);
   if (state.tracking) state.tracking.over = true;
@@ -273,11 +280,12 @@ function postText(state, env, now) {
   const lang = langOf(env, state);
   const tz = env.TIME_ZONE || "UTC";
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
-  const { rest, closedAt, back } = state.tidy;
+  const { rest, back } = state.tidy;
   // Above all: never «all is well» over an SOS nobody cancelled.
   const settled = back ? Math.min(now - 24 * HOUR, back.time) : 0;
-  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0, settled))) {
-    const told = /^(sos|gone)$/.test(state.sos.told);
+  const sos = sosOpen(state.sos, Math.max(history(state.tidy), rest?.time || 0, settled));
+  if (sos) {
+    const told = state.sos.told === "sos" || state.sos.told === sos;
     return [t(lang, "restSos"), told && t(lang, "restSosHelp"), rest?.stop && lastPlace(state.contact, tz, lang)]
       .filter(Boolean)
       .join("\n");

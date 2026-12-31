@@ -455,6 +455,41 @@ test("an SOS after the clean-up: the post keeps the last place, and sends nobody
   assert.match(post(), /41\.5/);
 });
 
+test("updated long after a trip with an SOS nobody cancelled: it is history, the group is cleaned", async () => {
+  for (const down of [false, true]) {
+    const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
+    const at = T0 - 80 * HOUR;
+    patch(w, {
+      ...oldMap,
+      sos: { from: at, declared: at, since: at, told: "sos" },
+      contact: { time: T0 - 72 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - 72 * HOUR },
+    });
+    if (down) w.feed = 503;
+    await w.run(T0);
+    w.feed = [];
+    await w.run(T0 + HOUR);
+    assert.ok(deleted(w).includes(33));
+    assert.match(rest(w), /Возвращение не отмечено/);
+    assert.ok(!w.telegram.calls.some((c) => c.payload.text?.startsWith(t("ru", "restSos"))));
+  }
+});
+
+test("a new SOS after one that had ended: its message not sent, the post sends nobody to it", async () => {
+  const no = { status: 502, body: { ok: false, description: "Bad Gateway" } };
+  const w = world({ tg: { sendMessage: no } });
+  const at = T0 - 90 * HOUR;
+  patch(w, {
+    contact: { time: T0 - 80 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - 80 * HOUR },
+    sos: { from: at, declared: at, since: at, mark: at, clear: at + HOUR, end: at + HOUR, toldEnd: at + HOUR, toldMark: at + HOUR, told: "gone" },
+    tidy: { closedAt: T0 - 80 * HOUR, post: { id: 7, text: "x", pinned: true }, rest: { stop: T0 - 80 * HOUR } },
+  });
+  w.feed = [ev("9", T0, "Emergency initiated from device.", { emergency: "True" })];
+  await w.run(T0);
+  const post = sent(w, "editMessageText").filter((p) => p.message_id === 7).at(-1).text;
+  assert.match(post, /SOS с inReach/);
+  assert.doesNotMatch(post, /в сообщении бота/);
+});
+
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {
   const w = world();
   await trip(w);
