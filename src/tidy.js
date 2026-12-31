@@ -69,6 +69,7 @@ export function hasTrip(state) {
       state.livePins?.length ||
       s.sent?.some((m) => m.kind !== "note") ||
       s.rest?.stop ||
+      sosOpen(state.sos, s.closedAt) ||
       (state.contact?.time || 0) > (s.cleanedAt || 0),
   );
 }
@@ -143,10 +144,11 @@ function dropOld(state, now) {
   s.sent = left.length ? left : undefined;
 }
 
-// «I'm back» settles an SOS that is gone from the feed, not one that is on. One
-// a day old with the owner back is history: Garmin may never show its cancel.
-export function sosHolds(state, back) {
-  return sosOpen(state.sos, Math.max(state.tidy?.closedAt || 0, back - 24 * HOUR)) === "sos";
+// «I'm back» settles an SOS that is gone from the feed, not one that is on. A day
+// after its last sign, with the owner back, it is history: Garmin may never show
+// the cancel.
+export function sosHolds(state, now) {
+  return sosOpen(state.sos, Math.max(state.tidy?.closedAt || 0, now - 24 * HOUR)) === "sos";
 }
 
 // Never while anybody may still need what is in the group: a plan, an alarm or
@@ -155,7 +157,7 @@ function isOver(state, now) {
   const s = state.tidy;
   if (state.plan || alarmOpen(state) || state.feedDownSince) return false;
   if (s.back) {
-    return now - s.back.time >= BACK_DELAY_MIN * MINUTE && !sosHolds(state, s.back.time);
+    return now - s.back.time >= BACK_DELAY_MIN * MINUTE && !sosHolds(state, now);
   }
   if (state.live || sosOpen(state.sos, s.closedAt)) return false;
   if (!tripStopped(state) || state.tracking.time <= (s.closedAt || 0)) return false;
@@ -198,7 +200,7 @@ async function clean(state, env, now, fetchImpl) {
   state.rested = undefined;
   s.closedAt = s.back?.time ?? state.tracking.time;
   s.cleanedAt = now;
-  delete state.tracking?.started;
+  if (state.tracking) state.tracking.over = true;
   delete s.back;
   console.log("tidy: the trip is over, the group is cleaned");
   await pinPost(state, env, fetchImpl);

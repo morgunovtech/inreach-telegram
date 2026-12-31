@@ -148,8 +148,14 @@ async function handle(state, env, now, msg, fetchImpl) {
   }
   if (is(text, "btnBack", "/back")) {
     const alarmed = Boolean(state.tracking?.alerted);
+    const cleanWhen = () => {
+      if (sosHolds(state, now)) return t(lang, "backSos");
+      return state.feedDownSince ? t(lang, "backFeedDown") : t(lang, "backClean", BACK_DELAY_MIN);
+    };
     if (state.tidy?.back && !state.plan && !alarmed) {
-      return answer(sosHolds(state, state.tidy.back.time) ? t(lang, "backSos") : t(lang, "backClean", BACK_DELAY_MIN));
+      // Said again after an SOS that came later: it settles that one too.
+      if (sosHolds(state, now)) state.tidy.back.time = now;
+      return answer(cleanWhen());
     }
     if (!state.plan && !alarmed && !hasTrip(state)) {
       disarm(state, now);
@@ -170,7 +176,7 @@ async function handle(state, env, now, msg, fetchImpl) {
     // The rest is src/tidy.js.
     state.tidy = { ...state.tidy, back: { time: now, name } };
     console.log("back: closed by the owner");
-    const lines = [t(lang, keys[1]), sosHolds(state, now) ? t(lang, "backSos") : t(lang, "backClean", BACK_DELAY_MIN)];
+    const lines = [t(lang, keys[1]), cleanWhen()];
     if (armed) lines.push(t(lang, "backTrackOn"));
     return answer(lines.join("\n\n"));
   }

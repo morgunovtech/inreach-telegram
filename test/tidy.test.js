@@ -223,13 +223,39 @@ test("a late point read minutes after «I'm back», with the map closed at a res
   assert.equal(sent(w, "sendLocation").length, 1);
 });
 
+test("updated between trips: a track that was off already is cleaned all the same", async () => {
+  const w = world({ tracking: { on: false, time: T0 - HOUR, id: "9" } });
+  patch(w, { livePins: [33], pinned: { messageId: 7, text: "old" }, contact: { time: T0 - HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - HOUR } });
+  await w.run(T0);
+  await w.run(T0 + 11 * HOUR);
+  assert.ok(deleted(w).includes(33));
+  assert.match(rest(w), /похода нет/);
+});
+
+test("an SOS whose cancel never came: a day after its last sign «I'm back» does clean", async () => {
+  const w = world();
+  await trip(w);
+  w.feed.push(ev("2", T0 + 5 * MIN, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(T0 + 5 * MIN);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 6 * HOUR);
+  await w.run(T0 + 23 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  await w.run(T0 + 25 * HOUR);
+  assert.ok(deleted(w).length > 0);
+  assert.match(rest(w), /Сэм вернулся/);
+});
+
 test("«I'm back» while the feed is down: a point may be on its way, so the clean-up waits", async () => {
   const w = world();
   await trip(w);
   w.says("✅ Вернулся");
   w.feed = 503;
   await w.run(T0 + HOUR);
+  w.says("✅ Вернулся", 2);
   await w.run(T0 + 2 * HOUR);
+  const answers = w.owner().map((p) => p.text).filter((x) => /10 минут|Garmin сейчас не отвечает/.test(x));
+  assert.match(answers.at(-1), /Garmin сейчас не отвечает/);
   assert.deepEqual(deleted(w), []);
   w.feed = [];
   await w.run(T0 + 2 * HOUR + 5 * MIN);
