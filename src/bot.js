@@ -154,7 +154,10 @@ async function handle(state, env, now, msg, fetchImpl) {
     };
     if (state.tidy?.back && !state.plan && !alarmed) {
       // Said again after an SOS that came later: it settles that one too.
-      if (sosHolds(state, now)) state.tidy.back.time = now;
+      if (sosHolds(state, now)) {
+        state.tidy.back.time = now;
+        disarm(state, now);
+      }
       return answer(cleanWhen());
     }
     if (!state.plan && !alarmed && !hasTrip(state)) {

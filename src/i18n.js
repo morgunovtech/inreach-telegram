@@ -147,7 +147,8 @@ const ru = {
   // The one post that stays in the group between trips.
   restPlain: "🏠 <b>Сейчас похода нет.</b>\nТишина в этой группе — это нормально.",
   restTrip: "🏔 <b>Поход идёт.</b>\nГде сейчас — на закреплённой карте.",
-  restSos: "🔴 <b>SOS с inReach.</b>\nЧто делать — в сообщении бота с 🔴.",
+  restSos: "🔴 <b>SOS с inReach.</b>",
+  restSosHelp: "Что делать — в сообщении бота с 🔴.",
   restNoMap: "🏔 <b>Поход идёт.</b>\nКарта появится с первой точкой трека.",
   restBack: (name, when) => `✅ <b>${name} вернулся</b> — ${when}.\nСейчас похода нет, тишина в этой группе — это нормально.`,
   restStopped: (when) => `🏠 <b>Сейчас похода нет.</b>\nТрек выключен ${when}. Возвращение не отмечено.`,
@@ -296,7 +297,8 @@ const en = {
 
   restPlain: "🏠 <b>No trip now.</b>\nSilence in this group is normal.",
   restTrip: "🏔 <b>A trip is on.</b>\nWhere now: see the pinned map.",
-  restSos: "🔴 <b>SOS from the inReach.</b>\nWhat to do: see the bot's message with 🔴.",
+  restSos: "🔴 <b>SOS from the inReach.</b>",
+  restSosHelp: "What to do: see the bot's message with 🔴.",
   restNoMap: "🏔 <b>A trip is on.</b>\nThe map comes with the first track point.",
   restBack: (name, when) => `✅ <b>${name} is back</b> — ${when}.\nNo trip now, silence in this group is normal.`,
   restStopped: (when) => `🏠 <b>No trip now.</b>\nTracking was turned off ${when}. The return was not marked.`,

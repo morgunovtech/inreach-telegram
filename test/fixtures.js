@@ -147,8 +147,11 @@ export function fakeKV(initial = {}) {
       this.puts++;
       store.set(k, v);
     },
-    async list({ prefix = "" } = {}) {
-      return { keys: [...store.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name })) };
+    // As Cloudflare may answer: a first page that is empty and not the last.
+    async list({ prefix = "", cursor } = {}) {
+      if (!cursor) return { keys: [], list_complete: false, cursor: "2" };
+      const keys = [...store.keys()].filter((name) => name.startsWith(prefix) && !this.unlisted?.has(name));
+      return { keys: keys.map((name) => ({ name })), list_complete: true };
     },
   };
 }

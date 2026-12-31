@@ -283,13 +283,13 @@ test("updated, and «I'm back» said at once: the post keeps the name", async ()
 });
 
 test("updated after a trip with an SOS nobody cancelled: the post never shows it as a new one", async () => {
-  const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
-  const at = T0 - 80 * HOUR;
+  const w = world({ tracking: { on: false, time: T0 - 30 * HOUR } });
+  const at = T0 - 40 * HOUR;
   patch(w, { ...oldMap, sos: { from: at, declared: at, since: at, told: "sos" } });
   await w.run(T0);
   assert.equal(rest(w), t("ru", "restPlain"));
   const texts = w.telegram.calls.map((c) => c.payload.text || "");
-  assert.ok(!texts.includes(t("ru", "restSos")));
+  assert.ok(!texts.some((x) => x.startsWith(t("ru", "restSos"))));
 });
 
 test("updated from a version without the track's watch: a trip that goes on is left alone", async () => {
@@ -332,8 +332,8 @@ test("updated after a stop on the device that an older version kept as «off» o
 });
 
 test("updated while the feed is down: an SOS from before «I'm back» is not shown as a new one", async () => {
-  const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
-  const at = T0 - 80 * HOUR;
+  const w = world({ tracking: { on: false, time: T0 - 30 * HOUR } });
+  const at = T0 - 40 * HOUR;
   patch(w, { ...oldMap, sos: { from: at, declared: at, since: at, told: "sos" } });
   w.feed = 503;
   await w.run(T0);
@@ -341,7 +341,7 @@ test("updated while the feed is down: an SOS from before «I'm back» is not sho
   w.feed = [];
   await w.run(T0 + 2 * HOUR);
   const texts = w.telegram.calls.map((c) => c.payload.text || "");
-  assert.ok(!texts.includes(t("ru", "restSos")));
+  assert.ok(!texts.some((x) => x.startsWith(t("ru", "restSos"))));
   assert.equal(rest(w), t("ru", "restPlain"));
 });
 
@@ -367,6 +367,92 @@ test("a clean-up cut short by Telegram, and the trip goes on: the map is pinned 
   const pins = w.telegram.calls.filter((c) => /pinChatMessage/i.test(c.method) && c.payload.message_id === id);
   assert.equal(pins.at(-1).method, "pinChatMessage");
   assert.deepEqual(w.state().livePins, [id]);
+});
+
+test("updated long after «off» without a stop's id: the feed cannot tell, so the last place stays in the post", async () => {
+  const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
+  patch(w, { ...oldMap, contact: { time: T0 - 72 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - 72 * HOUR } });
+  await w.run(T0);
+  assert.ok(deleted(w).includes(33));
+  assert.match(rest(w), /Возвращение не отмечено[^]*41\.5/);
+});
+
+test("«I'm back» by mistake, the trip went on and ended while the feed was down: a stop, not a return", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  w.feed = 503;
+  await w.run(T0 + 5 * MIN);
+  w.feed = [point("2", T0 + 2 * HOUR), off("3", T0 + 3 * HOUR)];
+  await w.run(T0 + 4 * HOUR);
+  await w.run(T0 + 14 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  await w.run(T0 + 16 * HOUR);
+  assert.match(rest(w), /Возвращение не отмечено/);
+});
+
+test("«I'm back», one more point, and the track is turned off: still a return", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(point("2", T0 + 6 * MIN), off("3", T0 + 8 * MIN));
+  await w.run(T0 + 10 * MIN);
+  await w.run(T0 + 15 * MIN);
+  assert.match(rest(w), /Сэм вернулся/);
+});
+
+test("«I'm back» said again after an SOS: a point from before it does not open the trip anew", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(ev("2", T0 + 8 * MIN, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(T0 + 10 * MIN);
+  w.says("✅ Вернулся", 2);
+  await w.run(T0 + 11 * MIN);
+  w.feed.push(point("3", T0 + 9 * MIN));
+  await w.run(T0 + 15 * MIN);
+  assert.equal(w.state().tracking.on, false);
+  assert.ok(w.state().tidy.back);
+});
+
+test("a device message that KV did not list yet at the clean-up is found by a second look", async (context) => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * MIN);
+  await deviceMessage(w, context, T0 + 14 * MIN);
+  const names = [...w.kv.store.keys()].filter((k) => k.startsWith("sent:"));
+  assert.equal(names.length, 1);
+  const { ids } = JSON.parse(w.kv.store.get(names[0]));
+  w.kv.unlisted = new Set(names);
+  await w.run(T0 + 15 * MIN);
+  w.kv.unlisted = null;
+  await w.run(T0 + 20 * MIN);
+  await w.run(T0 + 40 * HOUR);
+  for (const id of ids) assert.ok(!deleted(w).includes(id));
+  await w.run(T0 + 47 * HOUR + 15 * MIN);
+  for (const id of ids) assert.equal(deleted(w).filter((x) => x === id).length, 1);
+});
+
+test("an SOS after the clean-up: the post keeps the last place, and sends nobody to a message that is not there", async () => {
+  const tg = {};
+  const w = world({ tg });
+  await stopped(w);
+  await w.run(T0 + 14 * HOUR);
+  assert.match(rest(w), /41\.5/);
+  tg.sendMessage = { status: 502, body: { ok: false, description: "Bad Gateway" } };
+  w.feed.push(ev("9", T0 + 15 * HOUR, "Emergency initiated from device.", { emergency: "True", lat: "", lon: "" }));
+  await w.run(T0 + 15 * HOUR);
+  const post = () => sent(w, "editMessageText").filter((p) => p.chat_id === GROUP).at(-1).text;
+  assert.match(post(), /SOS с inReach/);
+  assert.match(post(), /41\.5/);
+  assert.doesNotMatch(post(), /в сообщении бота/);
+  delete tg.sendMessage;
+  await w.run(T0 + 15 * HOUR + 5 * MIN);
+  assert.match(post(), /в сообщении бота/);
+  assert.match(post(), /41\.5/);
 });
 
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {

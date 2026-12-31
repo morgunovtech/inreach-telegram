@@ -11,6 +11,7 @@
 //   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
+//   mails — ids of the device's messages found at the clean-up, for the second look
 //   old  — saved before 1.6.0, the feed not read since
 //   rest — what it says after a trip: a copy of `back`, or { stop }
 // The device's messages are posted by the mail handler, which must not write
@@ -79,16 +80,22 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
   state.tidy ??= {};
   const s = state.tidy;
   if (state.pinned) takeOldPost(state, now);
-  if (s.old && feedDue && !state.feedDownSince) findOldBack(state);
+  if (s.old && feedDue && !state.feedDownSince) findOldBack(state, now);
   if (feedDue) await moveOver(state, env, fetchImpl);
-  // The trip goes on: a point newer than «I'm back», or a new plan.
-  if (s.back && (state.tracking?.on || state.plan)) delete s.back;
+  if (s.back && (state.plan || goesOn(state))) delete s.back;
   // The last place in the post (`stop`) stays until there is a map again.
   if (state.live || (inTrip(state) && !s.rest?.stop)) delete s.rest;
   dropOld(state, now);
+  await lookAgain(state, env, now);
   if (isOver(state, now)) await clean(state, env, now, fetchImpl);
   else if (feedDue && !s.old) await keepPost(state, env, now, fetchImpl);
   await flushDeletes(state, env, fetchImpl);
+}
+
+// The trip goes on after «I'm back»: a newer point. A stop soon after it is the
+// owner putting the device away; one much later ended a trip that had gone on.
+function goesOn({ tracking: s, tidy }) {
+  return Boolean(s && (s.on || (!s.over && s.time > tidy.back.time + HOUR)));
 }
 
 // A state saved before 1.6.0: the estimate was pinned in the group. Its message
@@ -101,10 +108,14 @@ function takeOldPost(state, now) {
 }
 
 // All a version before 1.6.0 kept of «I'm back» is that tracking is off, but not
-// by a stop on the device. The feed tells: a stop has its id from there.
-function findOldBack(state) {
+// by a stop on the device. The feed tells: a stop has its id from there. Older
+// than what is read of the feed, it counts as a stop: the last place stays.
+function findOldBack(state, now) {
   const s = state.tracking;
-  if (hasMap(state) && !state.plan && !s.on && !s.id && !s.gaveUp) state.tidy.back ??= { time: s.time };
+  if (hasMap(state) && !state.plan && !s.on && !s.id && !s.gaveUp && !state.tidy.back) {
+    if (now - s.time < LAST_CALL) state.tidy.back = { time: s.time };
+    else s.id = "0";
+  }
   delete state.tidy.old;
 }
 
@@ -224,6 +235,7 @@ async function clean(state, env, now, fetchImpl) {
   state.rested = undefined;
   s.closedAt = s.back?.time ?? state.tracking.time;
   s.cleanedAt = now;
+  s.mails = mails.map((m) => m.id);
   if (state.tracking) state.tracking.over = true;
   delete s.back;
   console.log("tidy: the trip is over, the group is cleaned");
@@ -232,12 +244,29 @@ async function clean(state, env, now, fetchImpl) {
 
 async function mailMessages(kv) {
   const sent = [];
-  const { keys } = await kv.list({ prefix: SENT_PREFIX });
-  for (const { name } of keys) {
-    const mail = JSON.parse((await kv.get(name)) || "null");
-    for (const id of mail?.ids || []) sent.push({ id, time: mail.time });
-  }
+  let page = {};
+  do {
+    page = await kv.list({ prefix: SENT_PREFIX, cursor: page.cursor });
+    for (const { name } of page.keys) {
+      const mail = JSON.parse((await kv.get(name)) || "null");
+      for (const id of mail?.ids || []) sent.push({ id, time: mail.time });
+    }
+  } while (page.cursor);
   return sent;
+}
+
+// KV may list a key a minute late: a message from the device that came right
+// before the clean-up is looked for once more.
+async function lookAgain(state, env, now) {
+  const s = state.tidy;
+  if (!s.mails || now - s.cleanedAt < 3 * MINUTE) return;
+  try {
+    const late = (await mailMessages(env.STATE)).filter((m) => !s.mails.includes(m.id));
+    if (late.length) s.sent = [...(s.sent || []), ...late.map((m) => ({ ...m, kind: "note" }))];
+    delete s.mails;
+  } catch (err) {
+    console.log(`tidy: the messages were not listed (${err.message})`);
+  }
 }
 
 function postText(state, env, now) {
@@ -247,7 +276,12 @@ function postText(state, env, now) {
   const { rest, closedAt, back } = state.tidy;
   // Above all: never «all is well» over an SOS nobody cancelled.
   const settled = back ? Math.min(now - 24 * HOUR, back.time) : 0;
-  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0, settled))) return t(lang, "restSos");
+  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0, settled))) {
+    const told = /^(sos|gone)$/.test(state.sos.told);
+    return [t(lang, "restSos"), told && t(lang, "restSosHelp"), rest?.stop && lastPlace(state.contact, tz, lang)]
+      .filter(Boolean)
+      .join("\n");
+  }
   if (rest?.time) return rest.name ? t(lang, "restBack", esc(rest.name), time(rest.time)) : t(lang, "restPlain");
   if (rest?.stop) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
