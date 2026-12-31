@@ -8,7 +8,7 @@
 // HTTP status), never a position or a text.
 
 import { toGroup, pollUpdates } from "./bot.js";
-import { checkinTexts, classify, fetchFeed, kindOf, trackingState } from "./feed.js";
+import { checkinTexts, fetchFeed, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { langOf } from "./i18n.js";
 import { watchPlan } from "./plan.js";
@@ -237,9 +237,10 @@ export async function updateLive(state, events, env, now, fetchImpl) {
       }
     }
   } else if (!state.live && newest && !off) {
-    // Only a recent track point opens a live location; a lone message has its
-    // own pin.
-    const tracking = fresh.some((e) => classify(e.event) === "track" && now - e.time < stopAfter(env));
+    // Any recent sign that tracking is on opens a live location: a device that
+    // is not moving may send no track point for hours after the start. A lone
+    // message has its own pin.
+    const tracking = fresh.some((e) => trackingState(e.event) === "on" && now - e.time < stopAfter(env));
     // A replacement whose send failed is retried silently, while that trip lasts.
     const silent = now - (state.restartSince || 0) < stopAfter(env);
     if (tracking) done = (await startLive(state, newest, env, fetchImpl, silent)) && done;

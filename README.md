@@ -2,7 +2,7 @@
 
 Your family sees your Garmin inReach messages and position in a private Telegram group, without installing Garmin Messenger. A small Cloudflare Worker that you set up yourself passes the messages on, moves a live location while tracking is on, estimates the month's cost and raises an alarm when the device goes silent. Not an SOS replacement.
 
-**Status:** v1.4.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.4.1, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -39,7 +39,7 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 | The MapShare invitation's card (since 1.2.1) | | not yet seen in production |
 | The alarm when the track goes silent (since 1.3.0) | | not yet seen in production |
 | The SOS signal (since 1.3.0) | | not yet seen in production |
-| The check of the owner's name (since 1.4.0) | | not yet seen in production |
+| The check of the owner's name (since 1.4.0) | yes | |
 
 ## What it does
 
@@ -90,7 +90,7 @@ The Worker reads the bot's updates with `getUpdates` once a minute (no webhook, 
 
 ## Before a trip
 
-Set up once on [explore.garmin.com](https://explore.garmin.com), then sync the device (Garmin Express over USB, or the Garmin Explore app):
+Set up once on [explore.garmin.com](https://explore.garmin.com), then sync the device (with the Garmin Explore app):
 
 1. **Check-ins to the group.** *Messages* → the three check-in messages (start of trip, «I'm checking in», end of trip) → recipients: the contact with the Worker's address. Check-ins are free on the author's plan; quick texts and typed messages are paid. Garmin does not let you edit a check-in's text; `CHECKIN_TEXTS` in `wrangler.toml` must hold the same three texts as your account.
 2. **Emergency contacts.** *Account* → emergency contacts: real people with a phone number, who know your route. SOS goes to them through Garmin's response center, not through this bot.
@@ -100,7 +100,7 @@ On an ordinary trip there is only *Start Tracking* when you leave and *Stop Trac
 
 4. Send the plan to the bot («🧭 Plan»).
 5. Send a test from the device: a check-in to the group's contact. It should appear in the group within a few minutes, and «📍 Status» should show the new contact time.
-6. Turn tracking on when you set off; the live location appears in the group with the first point. *Share With* is not needed for the group: the live location is already there, and the estimate counts an invitation as a paid message. The start-of-trip check-in is free.
+6. Turn tracking on when you set off; the live location appears in the group within minutes of the start reaching Garmin (start under open sky: without a GPS fix it waits for the first track point). *Share With* is not needed for the group: the live location is already there, and the estimate counts an invitation as a paid message. The start-of-trip check-in is free.
 7. Back home: «✅ I'm back».
 
 ## Tech stack
@@ -150,7 +150,7 @@ npm ci --ignore-scripts
 7. **Garmin.** On [explore.garmin.com](https://explore.garmin.com):
    - *Contacts* → add a contact, e.g. «Telegram Group», with the e-mail `inreach@sat.example.com`;
    - *Messages* → set that contact as the recipient of the three check-ins, and of the presets if your account has them;
-   - sync the device once, with Garmin Express over USB or the Garmin Explore app. After that no phone is needed in the field.
+   - sync the device once, with the Garmin Explore app. After that no phone is needed in the field.
 
    From the device: *Messages* → *New Message* → the contact → type or pick a quick text, or send a preset. Each message carries the position when the device has a GPS fix. Whether presets and typed messages count against the plan's message allowance depends on the plan: see explore.garmin.com → Account.
 
@@ -169,7 +169,7 @@ The picture above and the social preview are drawn from `docs/shots/*.html` with
 
 ## Deploy
 
-By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves the deploy. The end-to-end check is a real message from the device: it shows up in the group a minute or two after the device says *Sent*. `npx wrangler tail inreach-telegram` shows `delivered …` or `refused: …` as it happens, and the cron's lines (the feed every 5 minutes, the bot's chat every minute). With tracking on, the live location appears in the group within 5 minutes of the first point reaching the feed.
+By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves the deploy. The end-to-end check is a real message from the device: it shows up in the group a minute or two after the device says *Sent*. `npx wrangler tail inreach-telegram` shows `delivered …` or `refused: …` as it happens, and the cron's lines (the feed every 5 minutes, the bot's chat every minute). With tracking on, the live location appears in the group within 5 minutes of the start reaching the feed, if it has a GPS fix.
 
 ## What it creates outside the repo
 
@@ -184,6 +184,7 @@ By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves 
 | Garmin contact with the Worker's address, recipient of the presets and the three check-ins | explore.garmin.com | delete the contact, sync the device |
 | MapShare on, with an access code (it replaced LiveTrack) | explore.garmin.com → Social | turn MapShare off, or *Switch to LiveTrack* |
 | Pinned estimate, live locations, plans and alerts in the group; the owner's private chat with the bot | Telegram | unpin and delete the messages |
+| SonarQube Cloud: the project `morgunovtech_inreach-telegram` (automatic analysis, no token here) and its GitHub App on this repository | sonarcloud.io; GitHub → Settings → Applications | delete the project on sonarcloud.io, remove the repository from the app's installation |
 
 ## How to delete the project completely
 

@@ -248,6 +248,39 @@ test("a message alone does not open a live location; an old point neither", asyn
   assert.deepEqual(w.methods(), ["sendMessage", "pinChatMessage"]);
 });
 
+for (const event of ["Tracking turned on from device.", "Tracking interval received."]) {
+  test(`«${event}» opens the live location before the first track point`, async () => {
+    const kv = fakeKV();
+    const env = cronEnv(kv);
+    const w = world();
+    w.feed = [placemark({ id: "1", when: iso(T0 - 2 * MIN), event })];
+    await runCron(env, T0, w.impl);
+    const [loc] = w.sent("sendLocation");
+    assert.equal(loc.payload.latitude, 41.5);
+    assert.deepEqual(state(kv).livePins, [100]);
+    // It is not a paid point.
+    assert.match(w.sent("sendMessage")[0].payload.text, /Точки трека: 0 /);
+    w.reset();
+
+    // The first track point moves the same one.
+    w.feed.push(track("2", T0 + 8 * MIN, { lat: "41.6" }));
+    await runCron(env, T0 + 10 * MIN, w.impl);
+    assert.equal(w.sent("sendLocation").length, 0);
+    assert.equal(w.sent("editMessageLiveLocation")[0].payload.latitude, 41.6);
+  });
+}
+
+test("a start of tracking that is old, over or without a GPS fix opens no live location", async () => {
+  const on = (ms, extra = {}) => placemark({ id: "1", when: iso(ms), event: "Tracking turned on from device.", ...extra });
+  const off = placemark({ id: "2", when: iso(T0 - MIN), event: "Tracking turned off from device." });
+  for (const feed of [[on(T0 - 3 * 60 * MIN)], [on(T0 - 2 * MIN), off], [on(T0 - 2 * MIN, { fix: "False" })]]) {
+    const w = world();
+    w.feed = feed;
+    await runCron(cronEnv(), T0, w.impl);
+    assert.equal(w.sent("sendLocation").length, 0);
+  }
+});
+
 test("a point without a GPS fix does not move the live location", async () => {
   const kv = fakeKV();
   const env = cronEnv(kv);
