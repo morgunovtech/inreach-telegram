@@ -1,7 +1,7 @@
 // The group's guide: what the live location shows, what is normal, when to
 // call, what not to do. One message for each live location, sent silently as an
-// answer to it (a location cannot carry a text) and pinned after it, so it is
-// the pin on top and a tap on the quote opens the map.
+// answer to it (a location cannot carry a text) and pinned: the newest pinned
+// message is the one on top and a tap on the quote opens the map.
 import { call, esc } from "./telegram.js";
 import { langOf, t } from "./i18n.js";
 

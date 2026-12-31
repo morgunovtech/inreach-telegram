@@ -67,6 +67,8 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   await postWatch(state, env, now, fetchImpl);
   await tellFeedDown(state, env, now, fetchImpl);
   if (feedDue) await updatePinned(state, env, fetchImpl);
+  // After the estimate: Telegram shows the newest pinned message on top.
+  if (events) await postGuide(state, env, fetchImpl);
 
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
 }
@@ -236,10 +238,11 @@ const notModified = (err) => /not modified/i.test(err.description || "");
 export async function updateLive(state, events, env, now, fetchImpl) {
   const chat = env.TELEGRAM_CHAT_ID;
   // Two events can carry one time (a stop and a new start): the id tells which
-  // of them has been seen.
+  // of them has been seen. Without an id (a state saved before 1.5.0) only the
+  // button counts: a point seen then is not a new trip.
   const fresh = (events || []).filter(
     (e) =>
-      e.time > (state.seen || 0) || (e.time === state.seen && (!state.seenId || byId(e.id, state.seenId) > 0)),
+      e.time > (state.seen || 0) || (e.time === state.seen && (state.seenId ? byId(e.id, state.seenId) > 0 : isToggle(e.event))),
   );
   const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null).at(-1);
   const last = fresh.at(-1);
@@ -294,10 +297,7 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     console.log(`live: stopped (${off ? "tracking turned off" : "no new point"})`);
   }
   // With the feed's runs, every 5 minutes: a pin that failed is tried again.
-  if (events) {
-    await pinLive(state, env, fetchImpl);
-    await postGuide(state, env, fetchImpl);
-  }
+  if (events) await pinLive(state, env, fetchImpl);
   // A failed send leaves the points unseen: the next run tries again.
   if (done && last) {
     if (last.time > (state.seen || 0)) state.seenId = undefined;

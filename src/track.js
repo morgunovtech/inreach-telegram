@@ -38,9 +38,10 @@ export function noteTracking(state, events, now) {
     // The reply to a MapShare «Locate» is billed as a point but is not a track.
     const says = /^location received/i.test(String(e.event).trim()) ? null : trackingState(e.event);
     if (!says || e.time < s.time) continue;
-    // One time: only the button counts, and the later press wins.
+    // One time: only the button counts, and the later press wins; one
+    // already counted (the daily recount) does not count again.
     const toggle = isToggle(e.event);
-    if (e.time === s.time && ((says === "on" && !toggle) || (s.id && byId(e.id, s.id) < 0))) continue;
+    if (e.time === s.time && ((says === "on" && !toggle) || (s.id && byId(e.id, s.id) <= 0))) continue;
     s.on = says === "on";
     s.time = e.time;
     if (toggle) s.id = e.id;

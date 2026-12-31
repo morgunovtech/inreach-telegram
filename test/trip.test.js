@@ -1,71 +1,13 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test } from "node:test";
 
 import { buttons } from "../src/bot.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { HOUR, MIN, T0, captureLogs, ev, off, point, setup as world } from "./world.js";
 
-let logs;
-const realLog = console.log;
-beforeEach(() => {
-  logs = [];
-  console.log = (...a) => logs.push(a.join(" "));
-});
-afterEach(() => {
-  console.log = realLog;
-});
+captureLogs();
 
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const T0 = Date.UTC(2026, 11, 13, 5, 0); // 10:00 in Tashkent
-const OWNER = 111;
-const ev = (id, ms, event, extra = {}) => placemark({ id, when: new Date(ms).toISOString(), event, ...extra });
-const point = (id, ms, extra) => ev(id, ms, "Tracking message received.", extra);
-const off = (id, ms) => ev(id, ms, "Tracking turned off from device.");
-
-// The cron after the update, with a feed, Telegram and the owner's inbox.
-function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg = {} } = {}) {
-  const state = { month: "2026-12", fullAt: T0, ids: {}, owner: String(OWNER), tracking, plan };
-  const kv = fakeKV({ [STATE_KEY]: JSON.stringify(state) });
-  const telegram = fakeTelegram(tg);
-  const w = { kv, telegram, feed: [], inbox: [], feedCalls: [] };
-  w.impl = async (url, init) => {
-    if (url.startsWith("https://share.garmin.com/")) {
-      w.feedCalls.push(url);
-      if (typeof w.feed === "number") return new Response("", { status: w.feed });
-      if (typeof w.feed === "string") return new Response(w.feed, { status: 200 });
-      return new Response(kml(w.feed), { status: 200 });
-    }
-    if (url.endsWith("/getUpdates")) {
-      return new Response(JSON.stringify({ ok: true, result: w.inbox.splice(0) }), { status: 200 });
-    }
-    return telegram.impl(url, init);
-  };
-  w.env = {
-    ...ENV,
-    STATE: kv,
-    MAPSHARE_NAME: "TESTMAP",
-    SILENCE_GRACE_MIN: "30",
-    LIVE_STOP_AFTER_MIN: "180",
-    TRACK_SILENCE_HOURS: "5",
-    ...env,
-  };
-  w.run = (at) => runCron(w.env, at, w.impl);
-  w.says = (text, id = 1) =>
-    w.inbox.push({
-      update_id: id,
-      message: { text, chat: { id: OWNER, type: "private" }, from: { id: OWNER, first_name: "Сэм" } },
-    });
-  const texts = (chat) =>
-    telegram.calls
-      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/оценка расходов|Как читать эту группу/.test(c.payload.text))
-      .map((c) => c.payload);
-  w.group = () => texts(ENV.TELEGRAM_CHAT_ID);
-  w.owner = () => texts(OWNER);
-  w.state = () => JSON.parse(kv.store.get(STATE_KEY));
-  return w;
-}
-
+const setup = (options = {}) => world({ guide: true, ...options });
 const on = (id, ms, extra) => ev(id, ms, "Tracking turned on from device.", extra);
 const isGuide = (c) => c.method === "sendMessage" && /Как читать эту группу/.test(c.payload.text);
 const sent = (w, method) => w.telegram.calls.filter((c) => c.method === method);
@@ -142,18 +84,19 @@ test("an SOS that reaches the feed seven hours late, also over the new year, is 
     w.impl = async (url, init) => {
       if (url.startsWith("https://share.garmin.com/")) {
         const from = Date.parse(new URL(url).searchParams.get("d1").toUpperCase());
-        w.feed = events.filter((e) => e.time >= from).map((e) => e.mark);
+        w.feed = events.filter((e) => e.time >= from && w.now >= e.arrives).map((e) => e.mark);
       }
       return impl(url, init);
     };
-    w.run = (at) => runCron(w.env, at, w.impl);
+    w.run = (at) => runCron(w.env, (w.now = at), w.impl);
   };
   // In the middle of the month, and pressed an hour before the new year.
   for (const time of [T0 + HOUR, Date.UTC(2026, 11, 31, 18, 0)]) {
     const w = setup({ tracking: { on: true, time: time - HOUR } });
     w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), fullAt: time }));
-    garmin(w, [{ time, mark: ev("7", time, "Emergency initiated.", { emergency: "True" }) }]);
+    garmin(w, [{ time, arrives: time + 7 * HOUR, mark: ev("7", time, "Emergency initiated.", { emergency: "True" }) }]);
     await w.run(time - 5 * MIN);
+    assert.deepEqual(w.group(), []);
     await w.run(time + 7 * HOUR);
     assert.match(w.group()[0].text, /SOS с inReach/);
   }
@@ -392,4 +335,30 @@ test("a stop that comes after «I'm back» closes the live location too", async 
   w.feed.splice(1, 0, off("2", T0 + 30 * MIN));
   await w.run(T0 + 45 * MIN);
   assert.equal(w.state().live, null);
+});
+
+test("a state saved before 1.5.0: a point it has seen does not open a new trip", async () => {
+  const w = setup({ tracking: { on: true, time: T0 } });
+  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), live: null, seen: T0 }));
+  w.feed = [point("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  assert.equal(sent(w, "sendLocation").length, 0);
+});
+
+test("the daily recount does not revive a watch that ended after a week", async () => {
+  const w = setup();
+  w.feed = [on("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), tracking: { on: false, time: T0, id: "1", gaveUp: true } }));
+  await w.run(T0 + 10 * MIN);
+  assert.equal(w.state().tracking.on, false);
+});
+
+test("the first run: the guide is newer than the estimate, so it is the pin on top", async () => {
+  const w = setup();
+  w.feed = [on("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  const texts = sent(w, "sendMessage").map((c) => c.payload.text);
+  assert.equal(texts.length, 2);
+  assert.match(texts[1], /Как читать эту группу/);
 });

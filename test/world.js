@@ -1,0 +1,71 @@
+// The world of the cron's tests: the track's alarm and whole trips.
+import { afterEach, beforeEach } from "node:test";
+
+import { STATE_KEY, runCron } from "../src/scheduled.js";
+import { ENV, besideGuide, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+
+export const MIN = 60_000;
+export const HOUR = 60 * MIN;
+export const T0 = Date.UTC(2026, 11, 13, 5, 0); // 10:00 in Tashkent
+export const OWNER = 111;
+export const ev = (id, ms, event, extra = {}) => placemark({ id, when: new Date(ms).toISOString(), event, ...extra });
+export const point = (id, ms, extra) => ev(id, ms, "Tracking message received.", extra);
+export const off = (id, ms) => ev(id, ms, "Tracking turned off from device.");
+
+// The Worker's log lines of the running test.
+export function captureLogs() {
+  const logs = [];
+  const realLog = console.log;
+  beforeEach(() => {
+    logs.length = 0;
+    console.log = (...a) => logs.push(a.join(" "));
+  });
+  afterEach(() => {
+    console.log = realLog;
+  });
+  return logs;
+}
+
+// The cron after the update, with a feed, Telegram and the owner's inbox.
+// `guide`: the group's guide is recorded with the other calls (never in `group`).
+export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg = {}, guide = false } = {}) {
+  const state = { month: "2026-12", fullAt: T0, ids: {}, owner: String(OWNER), tracking, plan };
+  const kv = fakeKV({ [STATE_KEY]: JSON.stringify(state) });
+  const telegram = fakeTelegram(tg);
+  const w = { kv, telegram, feed: [], inbox: [], feedCalls: [] };
+  w.impl = async (url, init) => {
+    if (url.startsWith("https://share.garmin.com/")) {
+      w.feedCalls.push(url);
+      if (typeof w.feed === "number") return new Response("", { status: w.feed });
+      if (typeof w.feed === "string") return new Response(w.feed, { status: 200 });
+      return new Response(kml(w.feed), { status: 200 });
+    }
+    if (url.endsWith("/getUpdates")) {
+      return new Response(JSON.stringify({ ok: true, result: w.inbox.splice(0) }), { status: 200 });
+    }
+    return (guide ? telegram.impl : besideGuide(telegram.impl))(url, init);
+  };
+  w.env = {
+    ...ENV,
+    STATE: kv,
+    MAPSHARE_NAME: "TESTMAP",
+    SILENCE_GRACE_MIN: "30",
+    LIVE_STOP_AFTER_MIN: "180",
+    TRACK_SILENCE_HOURS: "5",
+    ...env,
+  };
+  w.run = (at) => runCron(w.env, at, w.impl);
+  w.says = (text, id = 1) =>
+    w.inbox.push({
+      update_id: id,
+      message: { text, chat: { id: OWNER, type: "private" }, from: { id: OWNER, first_name: "Сэм" } },
+    });
+  const texts = (chat) =>
+    telegram.calls
+      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/оценка расходов|Как читать эту группу/.test(c.payload.text))
+      .map((c) => c.payload);
+  w.group = () => texts(ENV.TELEGRAM_CHAT_ID);
+  w.owner = () => texts(OWNER);
+  w.state = () => JSON.parse(kv.store.get(STATE_KEY));
+  return w;
+}

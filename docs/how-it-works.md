@@ -66,7 +66,7 @@ A point without a GPS fix is counted but not shown. A start without a fix opens 
 
 ### The guide for the group
 
-A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it last, so that it is the pin on top: what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. When a new live location replaces one that stopped, a new guide answers it, silently, and the previous guide is unpinned.
+A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it (Telegram shows the newest pinned message on top): what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. When a new live location replaces one that stopped, a new guide answers it, silently, and the previous guide is unpinned.
 
 **An injured person can look like a camp.** A device that lies still but works goes on sending its rare points, so no alarm comes. The bot cannot tell the two apart; the guide asks the group to call when the point has not moved for about four hours in the daytime and nobody spoke of a stop. A plan with a return time covers it too.
 

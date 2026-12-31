@@ -1,71 +1,13 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { test } from "node:test";
 
 import { buttons } from "../src/bot.js";
-import { HEARD_KEY, STATE_KEY, runCron } from "../src/scheduled.js";
+import { HEARD_KEY, STATE_KEY } from "../src/scheduled.js";
 import { trackLimit, trackStatus } from "../src/track.js";
-import { ENV, besideGuide, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { kml } from "./fixtures.js";
+import { HOUR, MIN, OWNER, T0, captureLogs, ev, off, point, setup } from "./world.js";
 
-let logs;
-const realLog = console.log;
-beforeEach(() => {
-  logs = [];
-  console.log = (...a) => logs.push(a.join(" "));
-});
-afterEach(() => {
-  console.log = realLog;
-});
-
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const T0 = Date.UTC(2026, 11, 13, 5, 0); // 10:00 in Tashkent
-const OWNER = 111;
-const ev = (id, ms, event, extra = {}) => placemark({ id, when: new Date(ms).toISOString(), event, ...extra });
-const point = (id, ms, extra) => ev(id, ms, "Tracking message received.", extra);
-const off = (id, ms) => ev(id, ms, "Tracking turned off from device.");
-
-// The cron after the update, with a feed, Telegram and the owner's inbox.
-function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg = {} } = {}) {
-  const state = { month: "2026-12", fullAt: T0, ids: {}, owner: String(OWNER), tracking, plan };
-  const kv = fakeKV({ [STATE_KEY]: JSON.stringify(state) });
-  const telegram = fakeTelegram(tg);
-  const w = { kv, telegram, feed: [], inbox: [], feedCalls: [] };
-  w.impl = async (url, init) => {
-    if (url.startsWith("https://share.garmin.com/")) {
-      w.feedCalls.push(url);
-      if (typeof w.feed === "number") return new Response("", { status: w.feed });
-      if (typeof w.feed === "string") return new Response(w.feed, { status: 200 });
-      return new Response(kml(w.feed), { status: 200 });
-    }
-    if (url.endsWith("/getUpdates")) {
-      return new Response(JSON.stringify({ ok: true, result: w.inbox.splice(0) }), { status: 200 });
-    }
-    return besideGuide(telegram.impl)(url, init);
-  };
-  w.env = {
-    ...ENV,
-    STATE: kv,
-    MAPSHARE_NAME: "TESTMAP",
-    SILENCE_GRACE_MIN: "30",
-    LIVE_STOP_AFTER_MIN: "180",
-    TRACK_SILENCE_HOURS: "5",
-    ...env,
-  };
-  w.run = (at) => runCron(w.env, at, w.impl);
-  w.says = (text, id = 1) =>
-    w.inbox.push({
-      update_id: id,
-      message: { text, chat: { id: OWNER, type: "private" }, from: { id: OWNER, first_name: "Сэм" } },
-    });
-  const texts = (chat) =>
-    telegram.calls
-      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/оценка расходов/.test(c.payload.text))
-      .map((c) => c.payload);
-  w.group = () => texts(ENV.TELEGRAM_CHAT_ID);
-  w.owner = () => texts(OWNER);
-  w.state = () => JSON.parse(kv.store.get(STATE_KEY));
-  return w;
-}
+const logs = captureLogs();
 
 test("tracking on and nothing for 5 hours: the group is told once, loudly, with the last place", async () => {
   const w = setup();
