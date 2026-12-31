@@ -133,10 +133,38 @@ const ru = {
   sosGone: (when, since) => `⚠️ <b>Garmin больше не показывает SOS</b> — ${when}. Подан был ${since}.`,
   sosEndDo: "Это ещё не значит, что всё в порядке: свяжитесь и убедитесь. Если уже вызвали спасателей, сообщите им.",
 
+  // The feed, for the owner.
+  ownerFeedDown: (quiet) =>
+    `⚠️ <b>Не вижу карту Garmin</b> уже ${quiet}. Пока так, я не замечу ни старт трека, ни тишину, ни SOS. Сообщения с прибора приходят как обычно. Если это не пройдёт само, проверь карту MapShare: включена ли она и не менялся ли код доступа.`,
+  ownerFeedBack: "✅ Снова вижу карту Garmin.",
+
+  // The pinned guide for the group.
+  guide: (phone) =>
+    [
+      "📌 <b>Как читать эту группу</b>",
+      "",
+      "Карта, на которую отвечает это сообщение, показывает последнее место прибора inReach. Она обновляется сама.",
+      "",
+      "<b>Это нормально, ничего делать не нужно</b>",
+      "• Точка стоит на месте ночью или на привале: на стоянке прибор шлёт её раз в несколько часов.",
+      "• Точка не обновляется час-другой: в ущелье или в лесу сигнал проходит не сразу.",
+      "",
+      "<b>Напишите и позвоните сами</b>",
+      "• Днём точка уже часа четыре стоит на одном месте, а о стоянке никто не предупреждал. Об этом бот не скажет: прибор на связи, а нужна ли помощь, он не знает.",
+      "",
+      "<b>Пришло сообщение с 🔴</b>",
+      `• Откройте его и сделайте, что в нём написано. Если нужно звонить <b>${phone}</b>, там есть готовый текст для спасателей.`,
+      "• Заранее договоритесь, кто из вас звонит.",
+      "",
+      "<b>Чего не делать</b>",
+      "• Не отключайте звук группы: тревога приходит один раз.",
+      "• Не пишите сюда то, что должно дойти до прибора: он эту группу не видит. Ответить можно по ссылке под сообщением с прибора.",
+    ].join("\n"),
+
   // The track's silence alarm.
   trackSilence: (when) => `🔴 <b>Давно нет сигнала с inReach</b>, последний — ${when}`,
   trackSilenceWhy: (quiet) =>
-    `Трек включён, но прибор молчит уже ${quiet}. Так бывает в глухом ущелье, или если прибор сел или его выключили, не остановив трек. Но это может быть и беда: сообщения в режиме SOS карта Garmin тоже не показывает.`,
+    `Трек включён, но прибор молчит уже ${quiet}. Так бывает в глухом ущелье, на долгой стоянке в лагере, или если прибор сел или его выключили, не остановив трек. Но это может быть и беда: сообщения в режиме SOS карта Garmin тоже не показывает.`,
   trackSilenceDo: (phone) =>
     `Что делать: позвоните и напишите. Если ответа нет и никто не знает, что всё в порядке, звоните <b>${phone}</b> и прочитайте:`,
   trackBack: (when, silence) => `✅ <b>Сигнал с inReach снова есть</b> — ${when}, тишина длилась ${silence}.`,
@@ -260,9 +288,37 @@ const en = {
   sosGone: (when, since) => `⚠️ <b>Garmin no longer shows the SOS</b> — ${when}. It was sent ${since}.`,
   sosEndDo: "It does not mean yet that all is well: get in touch and make sure. If you have called the rescuers, tell them.",
 
+  // The feed, for the owner.
+  ownerFeedDown: (quiet) =>
+    `⚠️ <b>I can't see the Garmin map</b>, for ${quiet} now. Until it is back I will notice neither a start of tracking, nor silence, nor an SOS. Messages from the device arrive as usual. If it does not pass by itself, check your MapShare page: is it on, and has the access code changed?`,
+  ownerFeedBack: "✅ I can see the Garmin map again.",
+
+  // The pinned guide for the group.
+  guide: (phone) =>
+    [
+      "📌 <b>How to read this group</b>",
+      "",
+      "The map this message answers shows the last place of the inReach device. It updates by itself.",
+      "",
+      "<b>This is normal, do nothing</b>",
+      "• The point stands still at night or at a rest: a device that is not moving sends one every few hours.",
+      "• The point has not moved for an hour or two: in a gorge or a forest the signal takes time.",
+      "",
+      "<b>Write and call yourself</b>",
+      "• In the daytime the point has been in one place for about four hours and nobody spoke of a stop. The bot will not tell you: the device is in touch, and it cannot know whether help is needed.",
+      "",
+      "<b>A message with 🔴</b>",
+      `• Open it and do what it says. If you have to call <b>${phone}</b>, it has a text to read to the rescuers.`,
+      "• Agree in advance which of you calls.",
+      "",
+      "<b>What not to do</b>",
+      "• Do not mute the group: an alarm comes once.",
+      "• Do not write here what must reach the device: it does not see this group. Answer with the link under a message from the device.",
+    ].join("\n"),
+
   trackSilence: (when) => `🔴 <b>No signal from the inReach for a long time</b>, the last one: ${when}`,
   trackSilenceWhy: (quiet) =>
-    `Tracking is on, but the device has been silent for ${quiet}. It happens in a deep gorge, or when the battery died or the device was switched off without stopping the track. It can also mean trouble: Garmin's map does not show messages sent in SOS mode either.`,
+    `Tracking is on, but the device has been silent for ${quiet}. It happens in a deep gorge, at a long rest in camp, or when the battery died or the device was switched off without stopping the track. It can also mean trouble: Garmin's map does not show messages sent in SOS mode either.`,
   trackSilenceDo: (phone) =>
     `What to do: call and write. If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,
   trackBack: (when, silence) => `✅ <b>The inReach has a signal again</b> — ${when}, after ${silence} of silence.`,

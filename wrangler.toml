@@ -34,10 +34,10 @@ TIME_ZONE = "Asia/Tashkent"
 # The MapShare map the cron reads (share.garmin.com/<name>); its access code
 # is the secret MAPSHARE_PASSWORD.
 MAPSHARE_NAME = "UMJ6QADJQC"
-# The live location stops when no point came for this long. The cheap setup
-# sends a track point every 60–120 min (README, «Cheap tracking»): this is the
-# longest interval plus an hour for a missed point.
-LIVE_STOP_AFTER_MIN = "180"
+# The live location stops when no point came for this long. A device at rest
+# sends one in about 4 hours: 5 hours keep one map for the whole trip, and it
+# closes when the silence alarm (TRACK_SILENCE_HOURS) goes out.
+LIVE_STOP_AFTER_MIN = "300"
 # The owner's three check-in texts (explore.garmin.com → Messages), «|» between
 # them. A «text message» with one of these texts is counted as a free check-in.
 CHECKIN_TEXTS = "I'm checking in. Everything is OK.|I'm starting my trip.|I'm ending my trip."

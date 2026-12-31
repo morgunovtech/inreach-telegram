@@ -2,7 +2,7 @@
 
 Your family sees your Garmin inReach messages and position in a private Telegram group, without installing Garmin Messenger. A small Cloudflare Worker that you set up yourself passes the messages on, moves a live location while tracking is on, estimates the month's cost and raises an alarm when the device goes silent. Not an SOS replacement.
 
-**Status:** v1.4.1, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.5.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -44,10 +44,10 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 ## What it does
 
 - **Messages.** Each one arrives with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin. Only mail signed by Garmin is accepted. With `OWNER_NAME` set, a message under another sender's name comes marked «may be someone else's device», without a map pin, and does not quiet the silence alarm. If Telegram is down, the Worker asks Garmin to deliver the mail again later.
-- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 3 hours.
+- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 5 hours. With it comes a pinned guide for the group: what is normal, when to call, what not to do.
 - **Spending estimate.** One pinned message shows the month's track points, messages and check-ins, and what they cost over the plan. The prices are settings. It is an estimate; Garmin's bill is the truth.
 - **Alarm when the track goes silent.** Tracking is on and no signal came for 5 hours: the group gets one loud message with the last position, the number to call and a text to read out to the rescuers. No plan is needed.
-- **Silence watch for a trip plan.** You send the bot your route, how often to expect contact and when you will be back. If contact or your return is overdue, the group gets an alert with the plan and the last position.
+- **Silence watch for a trip plan.** You send the bot your route, how often to expect contact and when you will be back. If contact or your return is overdue, the group gets an alert with the plan and the last position. For a trip with a night in camp ask for contact every 9 hours or so: a device at rest is heard from about once in 4 hours.
 - **SOS, passed on to the group.** If the MapShare feed shows an SOS, the group gets one loud message. Do not count on it: Garmin says that messages sent in SOS mode are omitted from ordinary feeds.
 - **MapShare invitations without the access code.** The device's *Share With* mails the map's code in plain text; the group sees only what you typed.
 - **English or Russian.** The first `/start` takes your Telegram language, `/lang` switches.
@@ -94,7 +94,7 @@ Set up once on [explore.garmin.com](https://explore.garmin.com), then sync the d
 
 1. **Check-ins to the group.** *Messages* → the three check-in messages (start of trip, «I'm checking in», end of trip) → recipients: the contact with the Worker's address. Check-ins are free on the author's plan; quick texts and typed messages are paid. Garmin does not let you edit a check-in's text; `CHECKIN_TEXTS` in `wrangler.toml` must hold the same three texts as your account.
 2. **Emergency contacts.** *Account* → emergency contacts: real people with a phone number, who know your route. SOS goes to them through Garmin's response center, not through this bot.
-3. **Cheap tracking.** On the device set the tracking *send interval* to 2 hours and *Activity Recording* to High Detail, once, for every trip: the detailed track stays on the device for free, and each sent point costs $0.10. At 2 hours a 12-hour day is about 6 points ($0.60). `LIVE_STOP_AFTER_MIN` (180) must stay above the send interval, and `TRACK_SILENCE_HOURS` (5) above two of them.
+3. **Cheap tracking.** On the device set the tracking *send interval* to 2 hours and *Activity Recording* to High Detail, once, for every trip: the detailed track stays on the device for free, and each sent point costs $0.10. At 2 hours a 12-hour day is about 6 points ($0.60). `LIVE_STOP_AFTER_MIN` (300) must stay above the send interval, and `TRACK_SILENCE_HOURS` (5) above two of them.
 
 On an ordinary trip there is only *Start Tracking* when you leave and *Stop Tracking* when you are back: the group sees the live location, and the alarm watches by itself. Before a serious one:
 

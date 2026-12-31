@@ -8,7 +8,7 @@
 // or «blind»: the feed does not answer, so nobody can tell) and `quietSince`;
 // `gaveUp`: the watch ended by itself after a week of silence.
 
-import { trackingState } from "./feed.js";
+import { byId, isToggle, trackingState } from "./feed.js";
 import { langOf, t } from "./i18n.js";
 import { formatDuration, graceMs, lastPlace, rescueLines } from "./plan.js";
 import { esc, formatTime } from "./telegram.js";
@@ -18,13 +18,15 @@ const HOUR = 60 * MINUTE;
 const GIVE_UP = 7 * 24 * HOUR;
 // A feed that missed a few runs is not worth a message.
 const FEED_DOWN = 30 * MINUTE;
+export const feedIsDown = (state, now) => Boolean(state.feedDownSince && now - state.feedDownSince >= FEED_DOWN);
 
 // 0 turns the alarm off.
 export function trackLimit(env, plan) {
   const n = Number.parseFloat(env.TRACK_SILENCE_HOURS);
   const limit = (Number.isFinite(n) && n >= 0 ? n : 5) * HOUR;
-  // A plan that promises contact more rarely than that is the owner's word.
-  return limit && plan?.every ? Math.max(limit, plan.every + graceMs(env)) : limit;
+  // A plan that promises contact more rarely than that is the owner's word. The
+  // minute lets the plan's alert go first: one silence, one alarm.
+  return limit && plan?.every ? Math.max(limit, plan.every + graceMs(env) + MINUTE) : limit;
 }
 
 export function noteTracking(state, events, now) {
@@ -35,19 +37,31 @@ export function noteTracking(state, events, now) {
   for (const e of events || []) {
     // The reply to a MapShare «Locate» is billed as a point but is not a track.
     const says = /^location received/i.test(String(e.event).trim()) ? null : trackingState(e.event);
-    if (!says || e.time < s.time || (e.time === s.time && says === "on")) continue;
+    if (!says || e.time < s.time) continue;
+    // One time: only the button counts, and the later press wins; one
+    // already counted (the daily recount) does not count again.
+    const toggle = isToggle(e.event);
+    if (e.time === s.time && ((says === "on" && !toggle) || (s.id && byId(e.id, s.id) <= 0))) continue;
     s.on = says === "on";
     s.time = e.time;
+    if (toggle) s.id = e.id;
+    else delete s.id;
     delete s.gaveUp;
   }
 }
 
+// Stopped on the device, not by «I'm back» or by a week of silence.
+export const stoppedOnDevice = ({ tracking: s }) => Boolean(s && !s.on && s.id && !s.gaveUp);
+
 // The owner says they are back: quiet until the next track point.
 export function disarm(state, now) {
+  state.rested = undefined;
   state.tracking = { on: false, time: now };
 }
 
 const lastHeard = (state) => state.contact?.time || state.tracking.time;
+// With a plan of regular contact the clock starts where the plan's does.
+const waitingSince = (state) => Math.max(lastHeard(state), state.plan?.every ? state.plan.start : 0);
 
 // The line of «📍 Status»: when the alarm is due, or what the group already
 // knows. Empty when it is not armed, or when the plan's alert says it all.
@@ -57,7 +71,7 @@ export function trackStatus(state, env, now) {
   if (!limit || !s?.on || state.plan?.alerted) return "";
   const lang = langOf(env, state);
   if (s.alerted) return t(lang, s.alerted === "blind" ? "trackStatusBlind" : "trackStatusTold");
-  const due = lastHeard(state) + limit;
+  const due = waitingSince(state) + limit;
   // Overdue and not told: the alert goes out in a moment, waits for the feed,
   // or Telegram did not take it.
   return t(lang, due > now ? "trackArmed" : "trackOverdue", esc(formatTime(new Date(due), env.TIME_ZONE || "UTC", lang)));
@@ -74,6 +88,7 @@ export function watchTrack(state, env, now, planBack = false) {
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
   const heard = lastHeard(state);
   const quiet = now - heard;
+  const overdue = now - waitingSince(state) >= limit;
 
   const signal = heard > s.quietSince;
   if (s.alerted && (signal ? quiet < limit || !s.on : !s.on && !s.gaveUp)) {
@@ -88,7 +103,7 @@ export function watchTrack(state, env, now, planBack = false) {
     delete s.gaveUp;
     return planBack ? [] : [{ text, silent: blind, log: signal ? "track: contact is back" : "track: was turned off" }];
   }
-  if (!s.on || quiet < limit) return [];
+  if (!s.on || !overdue) return [];
   if (quiet > GIVE_UP) {
     // Most likely switched off without Stop Tracking; the next point arms it.
     // A group that was told still gets the message when a signal comes.

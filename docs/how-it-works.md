@@ -56,11 +56,19 @@ The device's *Tracking → Share With* mails the map's link and its access code 
 
 A cron runs every minute and reads the feed every 5 minutes. The first event that shows tracking is on («Tracking turned on», a changed interval or a track point) opens one live location in the group (it rings once) and pins it silently; the previous trip's one is unpinned then. Each new event with a position moves it; nothing moves it otherwise.
 
-A device that is not moving sends points more rarely: owners report one in 4 hours until it moves again, and Garmin does not document it. The live location then stands still, or stops after `LIVE_STOP_AFTER_MIN`, and the next point opens a new one.
+A device that is not moving sends points more rarely: owners report one in 4 hours until it moves again, and Garmin does not document it. The live location then stands still. If it stops after `LIVE_STOP_AFTER_MIN`, the next point opens a new one, silently.
 
-It stops when tracking is turned off on the device, or when no point came for `LIVE_STOP_AFTER_MIN` minutes (180: a 2-hour send interval plus an hour's margin; keep it above the interval you use). If Telegram refuses to move it, the bot stops it and starts a new one, silently.
+The device stamps its events in coarse steps (15 seconds, as seen here), so «Tracking turned off» and «turned on» pressed one after the other can carry one time. Garmin's event ids then tell which came last.
+
+It stops when tracking is turned off on the device, or when no point came for `LIVE_STOP_AFTER_MIN` minutes (300: above the 4 hours of a device at rest, and the same as the silence alarm; keep it above the interval you use). If Telegram refuses to move it, the bot stops it and starts a new one, silently.
 
 A point without a GPS fix is counted but not shown. A start without a fix opens nothing: the first track point with a fix does. A message alone does not open a live location: it has its own pin from the mail.
+
+### The guide for the group
+
+A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it (Telegram shows the newest pinned message on top): what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. When a new live location replaces one that stopped, a new guide answers it, silently, and the previous guide is unpinned.
+
+**An injured person can look like a camp.** A device that lies still but works goes on sending its rare points, so no alarm comes. The bot cannot tell the two apart; the guide asks the group to call when the point has not moved for about four hours in the daytime and nobody spoke of a stop. A plan with a return time covers it too.
 
 ## The spending estimate
 
@@ -74,7 +82,7 @@ The prices live in `wrangler.toml` `[vars]` and are the ones of the author's Ess
 - weather requests never reach the Worker, so they are missing from the estimate although Garmin counts them as messages;
 - the month is the UTC month, while the plan renews on the 1st in Garmin's own time;
 - a reply to a MapShare «Locate» is counted as a track point (keep that option off for viewers);
-- each run reads the last 6 hours, and once a day the whole month is read again and replaces the count;
+- each run reads the last 48 hours, and once a day the whole month is read again and replaces the count;
 - if the feed stops answering, the estimate says since when.
 
 ## An SOS in the feed
@@ -90,8 +98,9 @@ It needs no plan. While tracking is on and no signal of any kind (a track point,
 - «Tracking turned off» from the device ends the watch; so does «✅ I'm back», until the next point. After a week of silence the watch ends by itself.
 - With a plan that expects contact more rarely than `TRACK_SILENCE_HOURS`, the alarm waits for the plan's interval plus its grace. A silence the plan's alert has already reported is not reported twice.
 - If Garmin's feed itself has not answered, the bot says quietly that it cannot check, which is not an alarm.
-- A false alarm is possible: in a deep gorge, or when the device is switched off before «tracking turned off» has been sent. Stop tracking first and leave the device on under open sky for a few minutes.
+- A false alarm is possible: in a deep gorge, at a long rest when one of the rare points is lost, or when the device is switched off before «tracking turned off» has been sent. Stop tracking first and leave the device on under open sky for a few minutes.
 - With the send interval off no points come, so the alarm does not work then.
+- With no track on, or with `TRACK_SILENCE_HOURS` at `0`, a feed that has not answered for 30 minutes is told to the owner in the private chat, silently, once, and once more when it is back: until then the bot would miss the start of a track.
 
 ## The silence watch
 

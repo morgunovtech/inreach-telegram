@@ -8,7 +8,7 @@ import { LANGS, STRINGS, fromTelegram, langOf } from "../src/i18n.js";
 import { formatBack, formatDeadline, formatPlanSet, formatSilence, formatStatus, parsePlan } from "../src/plan.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
 import { formatMessage } from "../src/telegram.js";
-import { ENV, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
+import { ENV, besideGuide, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -316,7 +316,7 @@ test("a language switch edits the pinned estimate in place", async () => {
   const tg = fakeTelegram();
   const impl = async (url, init) => {
     if (url.startsWith("https://share.garmin.com/")) return new Response("<kml></kml>", { status: 200 });
-    return tg.impl(url, init);
+    return besideGuide(tg.impl)(url, init);
   };
   await runCron({ ...ENV, STATE: kv, MAPSHARE_NAME: "TESTMAP" }, at, impl);
   const edits = tg.calls.filter((c) => c.method === "editMessageText");

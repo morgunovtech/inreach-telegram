@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import worker from "../src/index.js";
 import { formatEstimate, monthKey, monthStart, prices } from "../src/estimate.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { BODY_EN, ENV, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
+import { BODY_EN, ENV, besideGuide, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -49,7 +49,7 @@ function world(tgResponses = {}) {
     }
     // The bot's own inbox is tested in bot.test.js; here it is empty.
     if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
-    return tg.impl(url, init);
+    return besideGuide(tg.impl)(url, init);
   };
   w.methods = () => tg.calls.map((c) => c.method);
   w.reset = () => tg.calls.splice(0);
@@ -107,7 +107,7 @@ test("a new point moves the live location; no new point changes nothing", async 
   assert.equal(w.tg.calls[0].payload.latitude, 41.6);
   assert.equal(w.tg.calls[1].payload.message_id, 102);
   assert.match(w.tg.calls[1].payload.text, /Точки трека: 2 /);
-  assert.match(w.feedCalls.at(-1), /d1=2026-12-13T04%3A10z/); // later runs: the last 6 hours
+  assert.match(w.feedCalls.at(-1), /d1=2026-12-11T10%3A10z/); // later runs: the last 48 hours
 });
 
 test("the live location stops when no point came for LIVE_STOP_AFTER_MIN", async () => {
@@ -333,7 +333,7 @@ test("a new month starts from zero and remembers the last one", async () => {
   assert.match(text, /Точки трека: 0 /);
   assert.match(text, /Декабрь: сверх тарифа ≈ \$0\.20/);
   // Read from before midnight: «tracking turned off» sent then is not missed.
-  assert.match(w.feedCalls.at(-1), /d1=2026-12-31T18%3A05z/);
+  assert.match(w.feedCalls.at(-1), /d1=2026-12-30T00%3A05z/);
 });
 
 test("a point sent after the last run of the month still counts in that month", async () => {

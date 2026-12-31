@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { ENV, besideGuide, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -31,7 +31,7 @@ function setup({ env = {}, state = {} } = {}) {
     if (url.startsWith("https://share.garmin.com/")) return new Response(kml(w.feed), { status: 200 });
     if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
     if (w.down) return new Response(JSON.stringify({ ok: false, description: "x" }), { status: 502 });
-    return telegram.impl(url, init);
+    return besideGuide(telegram.impl)(url, init);
   };
   w.env = { ...ENV, STATE: kv, MAPSHARE_NAME: "TESTMAP", TRACK_SILENCE_HOURS: "5", ...env };
   w.run = (at) => runCron(w.env, at, impl);
