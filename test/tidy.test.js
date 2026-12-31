@@ -232,6 +232,31 @@ test("updated between trips: a track that was off already is cleaned all the sam
   assert.match(rest(w), /похода нет/);
 });
 
+test("updated after a trip that «I'm back» had ended: the old map goes, the post says no trip", async () => {
+  const w = world({ tracking: { on: false, time: T0 - HOUR } });
+  patch(w, { livePins: [33], pinned: { messageId: 7, text: "old" }, contact: { time: T0 - 2 * HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - HOUR } });
+  await w.run(T0);
+  assert.deepEqual(deleted(w), [33]);
+  assert.ok(sent(w, "unpinChatMessage").some((p) => p.message_id === 33));
+  assert.equal(rest(w), t("ru", "restPlain"));
+});
+
+test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * MIN);
+  w.feed.push(ev("2", T0 + 8 * MIN, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(T0 + 10 * MIN);
+  await w.run(T0 + 30 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  w.says("✅ Вернулся", 2);
+  await w.run(T0 + 31 * HOUR);
+  await w.run(T0 + 31 * HOUR + 10 * MIN);
+  assert.ok(deleted(w).length > 0);
+  assert.match(rest(w), /Сэм вернулся/);
+});
+
 test("an SOS whose cancel never came: a day after its last sign «I'm back» does clean", async () => {
   const w = world();
   await trip(w);

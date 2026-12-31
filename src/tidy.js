@@ -12,6 +12,7 @@
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
 //   rest — what it says after a trip: { name, time } or { stop }
+//   old  — a state saved before 1.6.0 is being moved over
 // The device's messages are posted by the mail handler, which must not write
 // `state`: each has a KV key «sent:<id>» that expires by itself.
 
@@ -94,6 +95,7 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
 async function moveOver(state, env, fetchImpl) {
   if (state.pinned) {
     state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
+    state.tidy.old = true;
     delete state.pinned;
   }
   const lang = langOf(env, state);
@@ -116,15 +118,30 @@ async function moveOver(state, env, fetchImpl) {
   }
   if (state.guide) {
     const ids = [state.guide.messageId, ...(state.guide.old || [])];
-    for (const id of ids) {
-      // Too old to delete, it is at least not pinned.
-      const err = await tryCall(env, "unpinChatMessage", { message_id: id }, "guide: unpin", fetchImpl);
-      if (err && err.status !== 400) return;
-    }
+    if (!(await unpinAll(env, ids, fetchImpl))) return;
     queueDelete(state, ids);
   }
   delete state.guide;
   delete state.guideFor;
+  // «I'm back» of an older version left the last map pinned, and no other sign.
+  if (!state.tidy.old) return;
+  const { tracking: s, livePins } = state;
+  if (livePins?.length && !inTrip(state) && !state.tidy.back && s && !s.id && !s.gaveUp) {
+    if (!(await unpinAll(env, livePins, fetchImpl))) return;
+    queueDelete(state, livePins);
+    delete state.livePins;
+  }
+  delete state.tidy.old;
+}
+
+// Before a deletion: what is too old to delete is at least not pinned. False:
+// Telegram did not answer, try again.
+async function unpinAll(env, ids, fetchImpl) {
+  for (const id of ids) {
+    const err = await tryCall(env, "unpinChatMessage", { message_id: id }, "tidy: unpin", fetchImpl);
+    if (err && err.status !== 400) return false;
+  }
+  return true;
 }
 
 const inTrip = ({ live, plan, tracking }) => Boolean(live || plan || tracking?.on);
@@ -146,9 +163,10 @@ function dropOld(state, now) {
 
 // «I'm back» settles an SOS that is gone from the feed, not one that is on. A day
 // after its last sign, with the owner back, it is history: Garmin may never show
-// the cancel.
+// the cancel. One that came after «I'm back» holds until it is said again.
 export function sosHolds(state, now) {
-  return sosOpen(state.sos, Math.max(state.tidy?.closedAt || 0, now - 24 * HOUR)) === "sos";
+  const { closedAt = 0, back } = state.tidy || {};
+  return sosOpen(state.sos, Math.max(closedAt, Math.min(now - 24 * HOUR, back?.time ?? now))) === "sos";
 }
 
 // Never while anybody may still need what is in the group: a plan, an alarm or
