@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 — 2026-12-31
+
+- The live location opens as soon as the device reports that tracking is on, with the position of that event. Before, it waited for the first track point, and a device that is not moving may send none for hours: the group saw nothing although tracking was on.
+- Docs: contacts and check-in recipients are synced with the Garmin Explore app; Garmin Express over USB was named without a check. The check of the owner's name has been seen in production.
+
 ## 1.4.0 — 2026-12-28
 
 - The sender's name is checked. Garmin signs the mail of every inReach, so the signature alone does not say whose device wrote. With the new secret `OWNER_NAME` (the name as Garmin writes it, «inReach message from …»), a mail under another name, or without one, reaches the group under a warning that it may be someone else's device, without a map pin. It is not a sign of life for the silence watch and the track's alarm, and is not in the month's count.

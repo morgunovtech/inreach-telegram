@@ -54,7 +54,9 @@ The device's *Tracking → Share With* mails the map's link and its access code 
 
 ## The live location
 
-A cron runs every minute and reads the feed every 5 minutes. The first new track point opens one live location in the group (it rings once) and pins it silently; the previous trip's one is unpinned then. Each new point moves it; nothing moves it otherwise.
+A cron runs every minute and reads the feed every 5 minutes. The first event that shows tracking is on («Tracking turned on», a changed interval or a track point) opens one live location in the group (it rings once) and pins it silently; the previous trip's one is unpinned then. Each new event with a position moves it; nothing moves it otherwise.
+
+A device that is not moving sends points more rarely: owners report one in 4 hours until it moves again, and Garmin does not document it. The live location then stands still, or stops after `LIVE_STOP_AFTER_MIN`, and the next point opens a new one.
 
 It stops when tracking is turned off on the device, or when no point came for `LIVE_STOP_AFTER_MIN` minutes (180: a 2-hour send interval plus an hour's margin; keep it above the interval you use). If Telegram refuses to move it, the bot stops it and starts a new one, silently.
 
