@@ -44,10 +44,10 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 ## What it does
 
 - **Messages.** Each one arrives with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin. Only mail signed by Garmin is accepted. With `OWNER_NAME` set, a message under another sender's name comes marked «may be someone else's device», without a map pin, and does not quiet the silence alarm. If Telegram is down, the Worker asks Garmin to deliver the mail again later.
-- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 3 hours.
+- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 5 hours. With it comes a pinned guide for the group: what is normal, when to call, what not to do.
 - **Spending estimate.** One pinned message shows the month's track points, messages and check-ins, and what they cost over the plan. The prices are settings. It is an estimate; Garmin's bill is the truth.
 - **Alarm when the track goes silent.** Tracking is on and no signal came for 5 hours: the group gets one loud message with the last position, the number to call and a text to read out to the rescuers. No plan is needed.
-- **Silence watch for a trip plan.** You send the bot your route, how often to expect contact and when you will be back. If contact or your return is overdue, the group gets an alert with the plan and the last position.
+- **Silence watch for a trip plan.** You send the bot your route, how often to expect contact and when you will be back. If contact or your return is overdue, the group gets an alert with the plan and the last position. For a trip with a night in camp ask for contact every 9 hours or so: a device at rest is heard from about once in 4 hours.
 - **SOS, passed on to the group.** If the MapShare feed shows an SOS, the group gets one loud message. Do not count on it: Garmin says that messages sent in SOS mode are omitted from ordinary feeds.
 - **MapShare invitations without the access code.** The device's *Share With* mails the map's code in plain text; the group sees only what you typed.
 - **English or Russian.** The first `/start` takes your Telegram language, `/lang` switches.

@@ -7,14 +7,15 @@
 // Logs say what happened (started, moved, stopped, edited, alerted, the feed's
 // HTTP status), never a position or a text.
 
-import { toGroup, pollUpdates } from "./bot.js";
-import { checkinTexts, fetchFeed, kindOf, trackingState } from "./feed.js";
+import { ownerId, toGroup, pollUpdates } from "./bot.js";
+import { byId, checkinTexts, fetchFeed, isToggle, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
-import { langOf } from "./i18n.js";
+import { postGuide } from "./guide.js";
+import { langOf, t } from "./i18n.js";
 import { watchPlan } from "./plan.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
-import { noteTracking, watchTrack } from "./track.js";
+import { feedIsDown, noteTracking, watchTrack } from "./track.js";
 
 export const STATE_KEY = "state";
 // Written by the mail handler: the month's messages and check-ins, counted
@@ -25,9 +26,10 @@ export const mailKey = (ms) => `mail:${monthKey(ms)}`;
 export const HEARD_KEY = "heard";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-// Each run reads the last 6 hours: a point that reaches the feed late is still
-// counted. Once a day the whole month is read again and replaces the count.
-const WINDOW = 6 * 60 * MINUTE;
+// Each run reads the last 48 hours: a point, a stop or an SOS that reaches the
+// feed late is still seen. Once a day the whole month is read again and
+// replaces the count.
+const WINDOW = 48 * 60 * MINUTE;
 // Telegram: a live location that can be edited until it is stopped.
 const LIVE_FOREVER = 0x7fffffff;
 
@@ -63,6 +65,7 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   await postAll(state, "sos", () => watchSos(state, env), env, fetchImpl);
   await updateLive(state, events, env, now, fetchImpl);
   await postWatch(state, env, now, fetchImpl);
+  await tellFeedDown(state, env, now, fetchImpl);
   if (feedDue) await updatePinned(state, env, fetchImpl);
 
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
@@ -197,6 +200,31 @@ async function postAll(state, key, watch, env, fetchImpl) {
   return true;
 }
 
+// With the track on, the group hears that the bot cannot check (track.js). With
+// no track on — the feed died before the start, the access code changed — the
+// bot cannot see a start either: the owner has to know before setting off.
+async function tellFeedDown(state, env, now, fetchImpl) {
+  const owner = ownerId(env, state);
+  if (!owner) return;
+  const lang = langOf(env, state);
+  const down = feedIsDown(state, now);
+  if (down === Boolean(state.feedTold) || (down && state.tracking?.on)) return;
+  // An outage goes on: the first failed reading of a new one is not «back».
+  if (!down && state.feedDownSince) return;
+  try {
+    await call(
+      env,
+      "sendMessage",
+      { chat_id: Number(owner), text: t(lang, down ? "ownerFeedDown" : "ownerFeedBack"), parse_mode: "HTML", disable_notification: true },
+      fetchImpl,
+    );
+    state.feedTold = down || undefined;
+    console.log(down ? "feed: the owner was told it is down" : "feed: the owner was told it is back");
+  } catch (err) {
+    console.log(`feed: the owner was not told (${err.message})`);
+  }
+}
+
 function stopAfter(env) {
   const n = Number.parseFloat(env.LIVE_STOP_AFTER_MIN);
   return (Number.isFinite(n) && n > 0 ? n : 180) * MINUTE;
@@ -206,7 +234,12 @@ const notModified = (err) => /not modified/i.test(err.description || "");
 
 export async function updateLive(state, events, env, now, fetchImpl) {
   const chat = env.TELEGRAM_CHAT_ID;
-  const fresh = (events || []).filter((e) => e.time > (state.seen || 0));
+  // Two events can carry one time (a stop and a new start): the id tells which
+  // of them has been seen.
+  const fresh = (events || []).filter(
+    (e) =>
+      e.time > (state.seen || 0) || (e.time === state.seen && (!state.seenId || byId(e.id, state.seenId) > 0)),
+  );
   const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null).at(-1);
   const last = fresh.at(-1);
   // Tracking is off when the newest event that says anything about tracking
@@ -242,18 +275,33 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     // message has its own pin.
     const tracking = fresh.some((e) => trackingState(e.event) === "on" && now - e.time < stopAfter(env));
     // A replacement whose send failed is retried silently, while that trip lasts.
-    const silent = now - (state.restartSince || 0) < stopAfter(env);
-    if (tracking) done = (await startLive(state, newest, env, fetchImpl, silent)) && done;
+    const retry = now - (state.restartSince || 0) < stopAfter(env);
+    // So is one that was closed at a rest: the trip goes on.
+    const started = fresh.some((e) => isToggle(e.event) && trackingState(e.event) === "on");
+    const silent = retry || Boolean(state.rested && !started);
+    if (tracking || (retry && state.tracking?.on)) {
+      done = (await startLive(state, newest, env, fetchImpl, silent)) && done;
+    }
   }
 
   if (state.live && (off || now - state.live.time >= stopAfter(env))) {
     await stopLive(state, env, fetchImpl);
+    state.rested = off ? undefined : true;
     console.log(`live: stopped (${off ? "tracking turned off" : "no new point"})`);
   }
   // With the feed's runs, every 5 minutes: a pin that failed is tried again.
-  if (events) await pinLive(state, env, fetchImpl);
+  if (events) {
+    await pinLive(state, env, fetchImpl);
+    await postGuide(state, env, fetchImpl);
+  }
   // A failed send leaves the points unseen: the next run tries again.
-  if (done && last) state.seen = last.time;
+  if (done && last) {
+    if (last.time > (state.seen || 0)) state.seenId = undefined;
+    state.seen = last.time;
+    for (const e of fresh) {
+      if (e.time === last.time && (!state.seenId || byId(e.id, state.seenId) > 0)) state.seenId = e.id;
+    }
+  }
 }
 
 async function startLive(state, point, env, fetchImpl, silent) {
@@ -274,6 +322,8 @@ async function startLive(state, point, env, fetchImpl, silent) {
     state.live = { messageId: sent.message_id, time: point.time };
     state.pinNext = sent.message_id;
     state.restartSince = null;
+    state.rested = undefined;
+    if (!silent) state.guideFor = sent.message_id;
     console.log(silent ? "live: restarted" : "live: started");
     return true;
   } catch (err) {

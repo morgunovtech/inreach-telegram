@@ -15,7 +15,7 @@
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
 import { PLAN_START, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
-import { disarm, trackStatus } from "./track.js";
+import { disarm, feedIsDown, trackStatus } from "./track.js";
 
 export const buttons = (lang) => ({
   plan: t(lang, "btnPlan"),
@@ -62,7 +62,7 @@ async function toGroup(env, text, silent, fetchImpl) {
   );
 }
 
-function ownerId(env, state) {
+export function ownerId(env, state) {
   return String(env.TELEGRAM_OWNER_ID || state.owner || "");
 }
 
@@ -139,7 +139,7 @@ async function handle(state, env, now, msg, fetchImpl) {
   if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
   if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
   if (is(text, "btnStatus", "/status")) {
-    const track = trackStatus(state, env, now);
+    const track = trackStatus(state, env, now) || (feedIsDown(state, now) ? t(lang, "ownerFeedDown") : "");
     return answer(formatStatus(state.plan, state.contact, now, tz, lang) + (track && `\n\n${track}`));
   }
   if (is(text, "btnBack", "/back")) {

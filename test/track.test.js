@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { buttons } from "../src/bot.js";
 import { HEARD_KEY, STATE_KEY, runCron } from "../src/scheduled.js";
 import { trackLimit, trackStatus } from "../src/track.js";
-import { ENV, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { ENV, besideGuide, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -40,7 +40,7 @@ function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg =
     if (url.endsWith("/getUpdates")) {
       return new Response(JSON.stringify({ ok: true, result: w.inbox.splice(0) }), { status: 200 });
     }
-    return telegram.impl(url, init);
+    return besideGuide(telegram.impl)(url, init);
   };
   w.env = {
     ...ENV,
@@ -173,7 +173,7 @@ test("«tracking turned off» sent during a long outage is found when the feed i
   await w.run(T0 + 10 * MIN);
   w.feed = [off("2", T0 + 20 * MIN)];
   await w.run(T0 + 12 * HOUR);
-  assert.match(w.feedCalls.at(-1), /d1=2026-12-12T23%3A10z/);
+  assert.match(w.feedCalls.at(-1), /d1=2026-12-11T05%3A10z/);
   assert.equal(w.state().tracking.on, false);
   assert.deepEqual(w.group(), []);
 });
@@ -245,7 +245,7 @@ test("with a plan: one alert for one silence, one «contact is back»", async ()
 });
 
 test("a plan with rarer contact moves the alarm; 0 turns it off; the default is 5 hours", async () => {
-  assert.equal(trackLimit({ SILENCE_GRACE_MIN: "30" }, plan({ every: 8 * HOUR })), 8.5 * HOUR);
+  assert.equal(trackLimit({ SILENCE_GRACE_MIN: "30" }, plan({ every: 8 * HOUR })), 8.5 * HOUR + MIN); // the plan's alert goes first
   assert.equal(trackLimit({}, null), 5 * HOUR);
   assert.equal(trackLimit({ TRACK_SILENCE_HOURS: "0" }, plan({ every: 8 * HOUR })), 0);
   const w = setup({ env: { TRACK_SILENCE_HOURS: "0" } });

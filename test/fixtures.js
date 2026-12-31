@@ -146,3 +146,20 @@ export function fakeKV(initial = {}) {
     },
   };
 }
+
+// Answers for the group's guide and its pins without recording them, so that a
+// test can count the messages it is about. The guide has its own tests in
+// trip.test.js.
+export function besideGuide(impl) {
+  const FIRST = 900_000;
+  let id = FIRST;
+  return async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : {};
+    const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
+    if (url.endsWith("/sendMessage") && /Как читать эту группу|How to read this group/.test(body.text)) {
+      return ok({ message_id: id++ });
+    }
+    if (/pinChatMessage$/i.test(url) && body.message_id >= FIRST) return ok(true);
+    return impl(url, init);
+  };
+}

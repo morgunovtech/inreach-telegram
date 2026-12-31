@@ -262,7 +262,11 @@ export function watchPlan(state, env, now) {
   const contact = state.contact;
   const out = [];
 
-  if (plan.alerted && contact?.time > plan.alertedAt) {
+  // Points sent before the alert can come after it: a contact newer than the
+  // silence counts, unless the next one is overdue already.
+  const next = dueAt(plan, contact);
+  const late = next !== null && now > next + graceMs(env);
+  if (plan.alerted && contact?.time > (plan.silentSince ?? plan.alertedAt) && !late) {
     out.push({ text: formatBack(plan, contact, plan.alertedAt, tz, lang), silent: false, log: "plan: contact is back" });
     plan.alerted = false;
     plan.silentSince = null;

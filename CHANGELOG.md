@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0 — 2026-12-31
+
+Found by replaying whole trips on a copy of the bot, and one by a real device.
+
+- A stop and a new start pressed one after the other can carry one time. The bot believed the stop: tracking counted as off, so there was no live location and no silence alarm until the next point. Now the later press wins.
+- Each run reads the last 48 hours of the feed, not 6: an SOS or a stop that reaches Garmin many hours late is seen at once instead of on the next daily recount.
+- The feed does not answer for 30 minutes and no track is on (for example, the access code changed before the trip): the owner gets a quiet private message, one more when it is back, and «📍 Status» says so. Before, nobody was told.
+- The plan's alert no longer sticks when points sent before it arrive after it: the group hears that contact is back, and the next silence is told again.
+- With a plan of rare contact, one silence gives one alarm, not two a minute apart.
+- At a rest the live location stays open for 5 hours (`LIVE_STOP_AFTER_MIN` is now 300), and one that was closed at a rest reopens silently. It rang at every rare point, at night too.
+- New: at the start of a trip the bot pins a short guide for the group, as an answer to the live location: what is normal, when to call, what to do at an alarm, what not to do.
+- The silence alarm names a long rest in camp among the harmless reasons.
+
 ## 1.4.1 — 2026-12-31
 
 - The live location opens as soon as the device reports that tracking is on, with the position of that event. A start sent without a GPS fix opens nothing: then the first track point with a fix does, as before. Until now it always waited for the first track point, and a device that is not moving may send none for hours: the group saw nothing although tracking was on.

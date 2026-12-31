@@ -82,7 +82,23 @@ export function parseKml(xml) {
       text: data.Text || "",
     });
   }
-  return out.sort((a, b) => a.time - b.time);
+  return out.sort(inOrder);
+}
+
+// «Tracking turned on» and «turned off»: the owner pressed the button.
+export const isToggle = (event) => /^tracking turned (on|off)/i.test(String(event).trim());
+
+// Garmin's ids grow. Another kind of id says nothing about the order.
+export function byId(a, b) {
+  if (!/^\d+$/.test(a || "") || !/^\d+$/.test(b || "")) return 0;
+  return a.length - b.length || (a < b ? -1 : Number(a > b));
+}
+
+// The device stamps events in steps of 15 seconds, so Stop and Start pressed
+// one after the other carry one time: the id decides. A last point sent with
+// the stop goes before it.
+function inOrder(a, b) {
+  return a.time - b.time || isToggle(a.event) - isToggle(b.event) || byId(a.id, b.id);
 }
 
 // What each event costs on the plan. Event names from Garmin's table «Event
