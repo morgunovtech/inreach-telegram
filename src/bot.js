@@ -15,6 +15,7 @@
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
 import { PLAN_START, formatDuration, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
+import { BACK_DELAY_MIN, dropPinLine, hasTrip, noteSent, sosHolds } from "./tidy.js";
 import { disarm, feedIsDown, trackStatus } from "./track.js";
 
 export const buttons = (lang) => ({
@@ -47,8 +48,9 @@ async function reply(env, chatId, text, lang, fetchImpl) {
   );
 }
 
-async function toGroup(env, text, silent, fetchImpl) {
-  await call(
+// `kind`: when the message may be deleted (src/tidy.js).
+async function toGroup(state, env, text, { silent, now, kind }, fetchImpl) {
+  const sent = await call(
     env,
     "sendMessage",
     {
@@ -60,6 +62,7 @@ async function toGroup(env, text, silent, fetchImpl) {
     },
     fetchImpl,
   );
+  noteSent(state, sent.message_id, now, kind);
 }
 
 export function ownerId(env, state) {
@@ -92,6 +95,7 @@ export async function pollUpdates(state, env, now, fetchImpl) {
   for (const u of Array.isArray(updates) ? updates : []) {
     state.offset = u.update_id + 1;
     const msg = u.message;
+    if (msg?.pinned_message) await dropPinLine(msg, env, fetchImpl);
     // The group is read by nobody: privacy mode, no answers there.
     if (!msg || msg.chat?.type !== "private" || typeof msg.text !== "string") continue;
     const from = String(msg.from?.id || "");
@@ -128,7 +132,7 @@ async function handle(state, env, now, msg, fetchImpl) {
   const answer = (body) => reply(env, chat, body, lang, fetchImpl);
   const tellBack = async (body) => {
     try {
-      await toGroup(env, body, true, fetchImpl);
+      await toGroup(state, env, body, { silent: true, now, kind: "note" }, fetchImpl);
       return true;
     } catch (err) {
       console.log(`back: not sent to the group (${err.message})`);
@@ -143,34 +147,48 @@ async function handle(state, env, now, msg, fetchImpl) {
     return answer(formatStatus(state.plan, state.contact, now, tz, lang) + (track && `\n\n${track}`));
   }
   if (is(text, "btnBack", "/back")) {
+    const alarmed = Boolean(state.tracking?.alerted);
+    const cleanWhen = () => {
+      if (sosHolds(state, now)) return t(lang, "backSos");
+      return state.feedDownSince ? t(lang, "backFeedDown") : t(lang, "backClean", BACK_DELAY_MIN);
+    };
+    if (state.tidy?.back && !state.plan && !alarmed) {
+      // Said again after an SOS that came later: it settles that one too.
+      if (sosHolds(state, now)) {
+        state.tidy.back.time = now;
+        disarm(state, now);
+      }
+      return answer(cleanWhen());
+    }
+    if (!state.plan && !alarmed && !hasTrip(state)) {
+      disarm(state, now);
+      return answer(t(lang, "noPlanToClose"));
+    }
     // Back home with the track still on, or the device switched off without
     // Stop Tracking: the track's alarm is quiet until the next point. The
     // group hears first: if Telegram refuses, nothing is closed, and the
     // button works again.
-    if (!state.plan) {
-      if (!state.tracking?.alerted) {
-        const armed = Boolean(state.tracking?.on);
-        disarm(state, now);
-        return answer(t(lang, armed ? "trackDisarmed" : "noPlanToClose"));
-      }
-      const who = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
-      if (!(await tellBack(t(lang, "groupBackTrack", esc(who))))) return answer(t(lang, "backNotSent"));
-      disarm(state, now);
-      console.log("track: closed by the owner");
-      return answer(t(lang, "trackClosedToOwner"));
-    }
-    if (!(await tellBack(t(lang, "groupBack", esc(state.plan.name))))) return answer(t(lang, "backNotSent"));
+    const name = state.plan?.name || (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
+    let keys = ["groupBackPlain", "backTold"];
+    if (alarmed) keys = ["groupBackTrack", "trackClosedToOwner"];
+    if (state.plan) keys = ["groupBack", "closedToOwner"];
+    if (!(await tellBack(t(lang, keys[0], esc(name))))) return answer(t(lang, "backNotSent"));
+    const armed = Boolean(state.tracking?.on);
     state.plan = null;
     disarm(state, now);
-    console.log("plan: closed by the owner");
-    return answer(t(lang, "closedToOwner"));
+    // The rest is src/tidy.js.
+    state.tidy = { ...state.tidy, back: { time: now, name } };
+    console.log("back: closed by the owner");
+    const lines = [t(lang, keys[1]), cleanWhen()];
+    if (armed) lines.push(t(lang, "backTrackOn"));
+    return answer(lines.join("\n\n"));
   }
   if (PLAN_START.test(text)) {
     const { plan, error } = parsePlan(text, now, tz, lang);
     if (error) return answer(`${esc(error)}\n\n${esc(t(lang, "template"))}`);
     plan.name = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
     state.plan = plan;
-    await toGroup(env, formatPlanSet(plan, tz, lang), false, fetchImpl);
+    await toGroup(state, env, formatPlanSet(plan, tz, lang), { silent: false, now, kind: "trip" }, fetchImpl);
     console.log("plan: set");
     return answer(`${t(lang, "accepted")}\n\n${formatStatus(plan, state.contact, now, tz, lang)}`);
   }

@@ -102,6 +102,13 @@ function stage(s) {
   return (s.mark || 0) >= s.since && (s.clear || 0) > lastSign(s) ? "gone" : "sos";
 }
 
+// An SOS the group may still need to read about: «sos» or «gone», else null.
+// `after`: one that is older than the last trip cleaned is history.
+export function sosOpen(s, after = 0) {
+  const now = stage(s);
+  return now && now !== "canceled" && lastSign(s) > after ? now : null;
+}
+
 // What the group has to hear: the stage it has not heard of, or the same end
 // again after a new sign.
 export function watchSos(state, env) {

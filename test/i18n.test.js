@@ -8,7 +8,7 @@ import { LANGS, STRINGS, fromTelegram, langOf } from "../src/i18n.js";
 import { formatBack, formatDeadline, formatPlanSet, formatSilence, formatStatus, parsePlan } from "../src/plan.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
 import { formatMessage } from "../src/telegram.js";
-import { ENV, besideGuide, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
+import { ENV, besideTidy, emailMessage, fakeKV, fakeTelegram, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -130,7 +130,7 @@ test("an owner whose Telegram is in English gets every screen in English", async
   assert.match(accepted, /Expecting contact by 13 Dec,? 11:30/);
   assert.match(status, /Contact: every 1 h 30 min/);
   assert.match(closed, /Plan closed/);
-  assert.match(none, /There is no plan to close/);
+  assert.match(none, /^In 10 minutes I will remove/);
   assert.match(unknown, /^I didn't understand/);
 
   const group = tg.toGroup().map((c) => c.payload.text);
@@ -311,12 +311,12 @@ test("the mail handler posts in the chat's language from KV", async () => {
 test("a language switch edits the pinned estimate in place", async () => {
   const at = Date.UTC(2026, 11, 13, 10, 0);
   const kv = fakeKV({
-    [STATE_KEY]: JSON.stringify({ month: "2026-12", fullAt: at, ids: {}, lang: "en", pinned: { messageId: 7, text: "old" } }),
+    [STATE_KEY]: JSON.stringify({ month: "2026-12", fullAt: at, ids: {}, lang: "en", owner: "111", estimate: { messageId: 7, text: "old" } }),
   });
   const tg = fakeTelegram();
   const impl = async (url, init) => {
     if (url.startsWith("https://share.garmin.com/")) return new Response("<kml></kml>", { status: 200 });
-    return besideGuide(tg.impl)(url, init);
+    return besideTidy(tg.impl, { estimate: true })(url, init);
   };
   await runCron({ ...ENV, STATE: kv, MAPSHARE_NAME: "TESTMAP" }, at, impl);
   const edits = tg.calls.filter((c) => c.method === "editMessageText");

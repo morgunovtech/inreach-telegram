@@ -17,6 +17,7 @@ import { checkinTexts, isCheckinText } from "./feed.js";
 import { langOf } from "./i18n.js";
 import { HEARD_KEY, loadState, mailKey, runCron } from "./scheduled.js";
 import { deliver } from "./telegram.js";
+import { SENT_PREFIX } from "./tidy.js";
 
 export const DEFAULT_SENDERS = "no.reply.inreach@garmin.com";
 
@@ -49,6 +50,7 @@ export default {
     const date = mail.date ? new Date(mail.date) : new Date();
     const { lang, live } = await readChat(env);
     const result = await deliver(parsed, { date, timeZone: env.TIME_ZONE || "UTC", lang, live, notOwner: owner === "no" }, env, fetchImpl);
+    if (env.STATE) await recordSent(env, result.ids);
     // Another person's device says nothing about the owner: it must not quiet
     // the silence watch, and it is not on the owner's bill.
     if (env.STATE && owner !== "no") {
@@ -72,6 +74,16 @@ async function readChat(env) {
     console.log(`lang: not read (${err.message})`);
   }
   return { lang: langOf(env, state), live: Boolean(state?.live) };
+}
+
+// The ids of what went to the group, for the clean-up after the trip. Telegram
+// deletes nothing older than 48 hours, so the key need not live longer.
+async function recordSent(env, ids) {
+  try {
+    await env.STATE.put(`${SENT_PREFIX}${ids[0]}`, JSON.stringify({ time: Date.now(), ids }), { expirationTtl: 48 * 3600 });
+  } catch (err) {
+    console.log(`sent: not saved (${err.message})`);
+  }
 }
 
 // What the cron needs from a delivered mail: a sign of life for the trip

@@ -138,9 +138,10 @@ export async function deliver(parsed, { date, timeZone, lang, live, notOwner }, 
     );
   }
 
-  if (notOwner || parsed.lat === null || parsed.lon === null) return { pin: false };
+  const ids = [sent.message_id];
+  if (notOwner || parsed.lat === null || parsed.lon === null) return { pin: false, ids };
   try {
-    await call(
+    const pin = await call(
       env,
       "sendLocation",
       {
@@ -152,10 +153,10 @@ export async function deliver(parsed, { date, timeZone, lang, live, notOwner }, 
       },
       fetchImpl,
     );
-    return { pin: true };
+    return { pin: true, ids: [...ids, pin.message_id] };
   } catch (err) {
     console.log(err.message);
-    return { pin: false };
+    return { pin: false, ids };
   }
 }
 

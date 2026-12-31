@@ -3,13 +3,11 @@ import { test } from "node:test";
 
 import { buttons } from "../src/bot.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { HOUR, MIN, T0, captureLogs, ev, off, point, setup as world } from "./world.js";
+import { HOUR, MIN, T0, captureLogs, ev, off, point, setup } from "./world.js";
 
 captureLogs();
 
-const setup = (options = {}) => world({ guide: true, ...options });
 const on = (id, ms, extra) => ev(id, ms, "Tracking turned on from device.", extra);
-const isGuide = (c) => c.method === "sendMessage" && /Как читать эту группу/.test(c.payload.text);
 const sent = (w, method) => w.telegram.calls.filter((c) => c.method === method);
 const plan = (extra = {}) => ({
   name: "Сэм",
@@ -189,74 +187,7 @@ test("a stop that was lost: the next trip's start still rings", async () => {
   assert.deepEqual(sent(w, "sendLocation").map((c) => c.payload.disable_notification), [false, false]);
 });
 
-test("a trip's start pins one guide for the group, an answer to the live location", async () => {
-  const w = setup();
-  w.feed = [on("1", T0)];
-  await w.run(T0 + 5 * MIN);
-  await w.run(T0 + 10 * MIN);
-  const guides = w.telegram.calls.filter(isGuide);
-  assert.equal(guides.length, 1);
-  const g = guides[0].payload;
-  assert.equal(g.disable_notification, true);
-  assert.equal(g.reply_parameters.message_id, w.state().live.messageId);
-  assert.match(g.text, /<b>112<\/b>/);
-  const id = w.state().guide.messageId;
-  // The guide is pinned after the map: it is the one on top.
-  const pins = sent(w, "pinChatMessage").map((c) => c.payload.message_id);
-  assert.ok(pins.indexOf(id) > pins.indexOf(w.state().live.messageId));
-  // After a rest the guide answers the reopened map, not the one that stopped.
-  await w.run(T0 + 3 * HOUR + 5 * MIN);
-  w.feed.push(point("2", T0 + 4 * HOUR));
-  await w.run(T0 + 4 * HOUR + 5 * MIN);
-  const again = w.telegram.calls.filter(isGuide);
-  assert.equal(again.length, 2);
-  assert.equal(again[1].payload.reply_parameters.message_id, w.state().live.messageId);
-  assert.equal(again[1].payload.disable_notification, true);
-  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === id));
-  const second = w.state().guide.messageId;
-  // The next trip: a new guide, the old one is unpinned.
-  w.feed.push(off("3", T0 + 5 * HOUR));
-  await w.run(T0 + 5 * HOUR + 5 * MIN);
-  w.feed.push(on("4", T0 + 30 * HOUR));
-  await w.run(T0 + 30 * HOUR + 5 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 3);
-  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === second));
-});
-
-test("a guide Telegram refused is sent, or pinned, on the next run", async () => {
-  const w = setup();
-  const impl = w.impl;
-  let fail = "sendMessage";
-  w.impl = async (url, init) => {
-    const text = init?.body ? JSON.parse(init.body).text || "" : "";
-    if (fail === "sendMessage" && /Как читать/.test(text)) return new Response('{"ok":false,"error_code":500}', { status: 500 });
-    if (fail === "pinChatMessage" && url.endsWith("/pinChatMessage")) return new Response('{"ok":false,"error_code":500}', { status: 500 });
-    return impl(url, init);
-  };
-  w.run = (at) => runCron(w.env, at, w.impl);
-  w.feed = [on("1", T0)];
-  await w.run(T0 + 5 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 0);
-  fail = "pinChatMessage";
-  await w.run(T0 + 10 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 1);
-  fail = null;
-  await w.run(T0 + 15 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 1);
-  assert.ok(sent(w, "pinChatMessage").some((c) => c.payload.message_id === w.state().guide.messageId));
-});
-
-test("a live location opened before the guide existed gets one", async () => {
-  const w = setup({ tracking: { on: true, time: T0 } });
-  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), live: { messageId: 33, time: T0 }, livePins: [33], seen: T0 }));
-  await w.run(T0 + 5 * MIN);
-  await w.run(T0 + 10 * MIN);
-  const guides = w.telegram.calls.filter(isGuide);
-  assert.equal(guides.length, 1);
-  assert.equal(guides[0].payload.reply_parameters.message_id, 33);
-});
-
-test("a rest, a stop, then a start without a fix: the next trip rings and has its guide", async () => {
+test("a rest, a stop, then a start without a fix: the next trip rings", async () => {
   const w = setup();
   w.feed = [on("1", T0)];
   await w.run(T0 + 5 * MIN);
@@ -268,7 +199,6 @@ test("a rest, a stop, then a start without a fix: the next trip rings and has it
   w.feed.push(point("4", T0 + 20 * HOUR + 10 * MIN));
   await w.run(T0 + 20 * HOUR + 15 * MIN);
   assert.deepEqual(sent(w, "sendLocation").map((c) => c.payload.disable_notification), [false, false]);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 2);
 });
 
 test("the feed is down in a trip and the track's alarm is off: the owner is told", async () => {
@@ -295,24 +225,6 @@ test("a stop that comes after a later message closes the live location", async (
   await w.run(T0 + 45 * MIN);
   assert.equal(sent(w, "stopMessageLiveLocation").length, 1);
   assert.equal(w.state().live, null);
-});
-
-test("an old guide Telegram did not unpin is unpinned on the next run", async () => {
-  const w = setup({ tracking: { on: true, time: T0 } });
-  const impl = w.impl;
-  let refuse = true;
-  w.impl = async (url, init) => {
-    if (refuse && url.endsWith("/unpinChatMessage")) return new Response('{"ok":false,"error_code":500}', { status: 500 });
-    return impl(url, init);
-  };
-  w.run = (at) => runCron(w.env, at, w.impl);
-  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), guide: { messageId: 77 } }));
-  w.feed = [on("1", T0)];
-  await w.run(T0 + 5 * MIN);
-  refuse = false;
-  await w.run(T0 + 10 * MIN);
-  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === 77));
-  assert.equal(w.state().guide.old, undefined);
 });
 
 test("after the track's alarm and a new plan, an old late point is no «signal is back»", async () => {
@@ -352,13 +264,4 @@ test("the daily recount does not revive a watch that ended after a week", async 
   w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), tracking: { on: false, time: T0, id: "1", gaveUp: true } }));
   await w.run(T0 + 10 * MIN);
   assert.equal(w.state().tracking.on, false);
-});
-
-test("the first run: the guide is newer than the estimate, so it is the pin on top", async () => {
-  const w = setup();
-  w.feed = [on("1", T0)];
-  await w.run(T0 + 5 * MIN);
-  const texts = sent(w, "sendMessage").map((c) => c.payload.text);
-  assert.equal(texts.length, 2);
-  assert.match(texts[1], /Как читать эту группу/);
 });

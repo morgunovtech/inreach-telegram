@@ -20,7 +20,8 @@ owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest
                                          │  month's counts, last contact, the trip plan
                                          ▼
                              the same group: one live location while tracking
-                             · a pinned spending estimate, edited in place
+                             · its buttons are the guide for the group
+                             · after the trip: one pinned post, the rest deleted
                              · the plan, and an alert if contact is overdue
                              · an alarm when the track goes silent
                              · an SOS seen in the feed
@@ -28,7 +29,7 @@ owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest
 
 The device's firmware is not modified. SOS, tracking and the Garmin subscription stay as they were. The Worker only reads the mail Garmin already sends to any e-mail recipient, and the MapShare feed Garmin documents for polling («About inReach KML Feeds» on support.garmin.com).
 
-Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
+Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the clean-up](#the-clean-up) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
 
 ## The mail
 
@@ -66,13 +67,26 @@ A point without a GPS fix is counted but not shown. A start without a fix opens 
 
 ### The guide for the group
 
-A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it (Telegram shows the newest pinned message on top): what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. When a new live location replaces one that stopped, a new guide answers it, silently, and the previous guide is unpinned.
+A live location cannot carry a text, but it can carry buttons, so the guide is on the map itself: three short lines (the point updates by itself, still at night is normal, still for 4 hours in the daytime means call) and one for the rest. Each opens the full page, [guide.md](guide.md) or [guide.ru.md](guide.ru.md). When the map stops, its buttons say so. If Telegram refuses the buttons, the map goes out, moves and stops without them.
 
 **An injured person can look like a camp.** A device that lies still but works goes on sending its rare points, so no alarm comes. The bot cannot tell the two apart; the guide asks the group to call when the point has not moved for about four hours in the daytime and nobody spoke of a stop. A plan with a return time covers it too.
 
+## The clean-up
+
+The group has one pinned message at a time: the live location in a trip, otherwise a post that says there is no trip now. The bot also removes the «pinned a message» lines of its own pins.
+
+A trip is over when the owner pressed «✅ I'm back» (10 minutes later, so that a tap by mistake can be undone: a new track point or a new plan cancels it), or, if that was forgotten, 12 hours after tracking was turned off on the device. Nothing is cleaned while a plan, an alarm or an SOS is open, or while the feed does not answer. While an SOS is open, the post says so. An SOS whose cancel never reached the feed holds the clean-up for a day after its last sign.
+
+Then the post is written first, and only after that the maps, the alarms, the plans and the device's messages go. If «I'm back» was not pressed, the post keeps the last known position.
+
+- What people wrote is never deleted: the bot deletes only by the ids of its own messages.
+- Telegram lets a bot delete only messages younger than 48 hours. So in a long trip the map is replaced silently by a new one every 30 hours, and old alarms go before they are two days old. A plan, an SOS message and the device's messages stay as long as the trip lasts: on a trip longer than two days the older ones stay for good, unless you delete them by hand.
+- «Is back» itself and what came after it stay for up to two days, so that everybody has time to read it.
+- After a clean-up, points older than the end of the trip open no new map.
+
 ## The spending estimate
 
-One message in the group, pinned silently and then only edited, so it never notifies. It shows the current month: track points × $0.10, text messages against the 50 included and $0.50 for each one over, check-ins on a line of their own (free), the total over the plan and the plan price, plus last month's total over the plan.
+One message in the owner's private chat with the bot, pinned silently and then only edited, so it never notifies. (Until 1.6.0 it was pinned in the group.) Without an owner there is no estimate. It shows the current month: track points × $0.10, text messages against the 50 included and $0.50 for each one over, check-ins on a line of their own (free), the total over the plan and the plan price, plus last month's total over the plan.
 
 Track points are counted from the MapShare feed. Messages and check-ins are counted from the mail that reaches the Worker, because the feed holds only what was sent to MapShare: a message to an e-mail contact never appears in it. A mail is a check-in when its text is one of the three check-in texts in `CHECKIN_TEXTS` (Garmin does not let them be edited); anything else is a paid message. Quick texts are paid messages, even the one that reads like a check-in; so is a MapShare invitation.
 
@@ -112,7 +126,7 @@ If nobody has pressed «✅ I'm back» by the return time (plus the same grace),
 
 ## The language
 
-Everything the bot says (its private chat, the plans and alerts in the group, the device messages, the pinned estimate) is in the chat's language, English or Russian. The first `/start` takes the owner's Telegram language (Russian stays Russian, anything else gets English); `/lang` switches at any time, and the pinned estimate is edited into the new language in place. `BOT_LANG` in `[vars]` (`en` or `ru`) sets the language for a new deployment instead; with neither, the bot speaks Russian. Buttons and plans are understood in both languages.
+Everything the bot says (its private chat, the plans and alerts in the group, the device messages, the buttons under the map, the estimate) is in the chat's language, English or Russian. The first `/start` takes the owner's Telegram language (Russian stays Russian, anything else gets English); `/lang` switches at any time, and the estimate, the pinned post and the buttons are edited into the new language in place. `BOT_LANG` in `[vars]` (`en` or `ru`) sets the language for a new deployment instead; with neither, the bot speaks Russian. Buttons and plans are understood in both languages.
 
 ## What it does not do, and why
 

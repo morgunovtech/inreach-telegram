@@ -6,9 +6,9 @@
 <!--
   A mock of the private Telegram group as the Worker posts to it, for the
   README picture docs/telegram-group.png. Every name, position and number is
-  made up: the fixtures' «Test Hiker», the fixtures' coordinates, prices from
-  wrangler.toml. The texts are what src/telegram.js (formatMessage) and
-  src/estimate.js (formatEstimate) build for that data; keep them in step.
+  made up: the fixtures' «Test Hiker», the fixtures' coordinates, and the
+  texts are what src/telegram.js (formatMessage) and src/tidy.js (guideButtons)
+  build for that data; keep them in step.
   The maps are drawn here, no tiles are fetched. Re-render: sh docs/shots/render.sh
 -->
 <style>
@@ -23,7 +23,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body {
-    width: 900px; height: 1180px; overflow: hidden;
+    width: 900px; height: 1010px; overflow: hidden;
     font: 15px/1.38 var(--sys); color: var(--text);
     display: flex; flex-direction: column;
     -webkit-font-smoothing: antialiased;
@@ -106,6 +106,12 @@
     margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 2.5px solid var(--blue);
     display: grid; place-items: center; color: var(--blue); font-size: 17px; font-weight: 600;
   }
+  /* Inline buttons under a message */
+  .kb { display: flex; flex-direction: column; gap: 3px; margin: 3px 0 0 42px; width: 408px; }
+  .kb span {
+    background: rgba(66, 102, 52, .38); color: #fff; font-size: 14px; font-weight: 500; text-align: center;
+    padding: 6px 10px; border-radius: 9px;
+  }
   /* Input */
   .input {
     height: 58px; flex: none; background: #fff; display: flex; align-items: center; gap: 14px;
@@ -153,29 +159,11 @@
 
 <div class="pinbar">
   <div class="bar"></div>
-  <div><b>Закреплённое сообщение</b><span>Декабрь · оценка расходов inReach</span></div>
+  <div><b>Закреплённое сообщение</b><span>Геопозиция</span></div>
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#707579" stroke-width="2" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>
 </div>
 
 <main class="chat">
-  <div class="pill">1 декабря</div>
-
-  <!-- formatEstimate: December, 12 track points, 3 of 50 messages, 2 check-ins, November $0.80 over -->
-  <div class="row last">
-    <div class="av on">iR</div>
-    <div class="b">
-      <div class="from">inReach</div>
-      <div class="txt"><b>Декабрь · оценка расходов inReach</b>
-Точки трека: 12 × $0.10 = $1.20
-Сообщения: 3 из 50
-Check-in: 2, бесплатно
-Сверх тарифа ≈ <b>$1.20</b> · тариф $14.99 · всего ≈ $16.19
-Ноябрь: сверх тарифа ≈ $0.80
-<i>Оценка: точки — по ленте MapShare, сообщения и check-in — по письмам, дошедшим до бота; без запросов погоды и сообщений другим адресатам, месяц по UTC. Счёт Garmin — истина.</i><span class="meta">изменено 13:55</span></div>
-    </div>
-  </div>
-  <div class="svc">inReach закрепил «Декабрь · оценка расходов…»</div>
-
   <div class="pill">13 декабря</div>
 
   <!-- The cron's live location, started by the first track point. -->
@@ -198,6 +186,12 @@ Check-in: 2, бесплатно
         <div class="ring">∞</div>
       </div>
     </div>
+  </div>
+  <div class="kb">
+    <span>🟢 Точка обновляется сама</span>
+    <span>😴 Ночью стоит — это нормально</span>
+    <span>📞 Днём стоит 4 часа — позвоните</span>
+    <span>📖 Что делать и чего не делать</span>
   </div>
 
   <!-- formatMessage for the fixtures' mail: Test Hiker, 42.123456 70.654321, TIME_ZONE Asia/Tashkent -->

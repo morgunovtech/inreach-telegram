@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 — 2026-12-31
+
+One message to read in the group, and nothing left in it after a trip.
+
+- The guide is on the live location itself: its buttons say what is normal and when to call, and open the full guide. The separate guide message is gone, so in a trip the group has one pinned message.
+- After a trip the bot cleans the group: 10 minutes after «✅ I'm back», or 12 hours after tracking was turned off if that was forgotten. Its maps, alarms, plans and the device's messages go; one pinned post stays. Not while a plan, an alarm or an SOS is open. If «I'm back» was not pressed, the post keeps the last known position. What people wrote is never deleted.
+- Telegram lets a bot delete only messages younger than 48 hours: on a longer trip the older plans and device messages stay, and the live location is replaced silently every 30 hours.
+- The spending estimate moved to the owner's private chat. The message it had in the group becomes the post that stays.
+- «✅ I'm back» tells the group also when there was no plan and no alarm.
+- The «pinned a message» lines of the bot's own pins are removed.
+- KV: new keys `sent:<id>` with the time and ids of a device message, gone after 48 hours.
+
 ## 1.5.0 — 2026-12-31
 
 Found by replaying whole trips on a copy of the bot, and one by a real device.

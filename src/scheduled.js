@@ -1,8 +1,8 @@
 // The cron run, every minute: read the owner's messages to the bot and watch
 // the trip plan and the track for silence; every 5 minutes also read the
 // MapShare feed, pass on an SOS, move the group's live location when a new
-// point came, and keep the pinned spending estimate up to date. State lives in one KV key; it is written only
-// when something changed.
+// point came, clean the group after a trip, and keep the spending estimate up to
+// date. State lives in one KV key; it is written only when something changed.
 //
 // Logs say what happened (started, moved, stopped, edited, alerted, the feed's
 // HTTP status), never a position or a text.
@@ -10,11 +10,11 @@
 import { ownerId, toGroup, pollUpdates } from "./bot.js";
 import { byId, checkinTexts, fetchFeed, isToggle, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
-import { postGuide } from "./guide.js";
 import { langOf, t } from "./i18n.js";
 import { formatDuration, watchPlan } from "./plan.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
+import { RENEW_AFTER, guideButtons, noteSent, queueDelete, tidyUp } from "./tidy.js";
 import { feedIsDown, noteTracking, stoppedOnDevice, trackLimit, watchTrack } from "./track.js";
 
 export const STATE_KEY = "state";
@@ -62,13 +62,13 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   noteTracking(state, events, now);
   // Before anything else that talks to Telegram about the feed.
   noteSos(state, events, now);
-  await postAll(state, "sos", () => watchSos(state, env), env, fetchImpl);
+  await postAll(state, "sos", () => watchSos(state, env), env, now, fetchImpl);
   await updateLive(state, events, env, now, fetchImpl);
   await postWatch(state, env, now, fetchImpl);
   await tellFeedDown(state, env, now, fetchImpl);
-  if (feedDue) await updatePinned(state, env, fetchImpl);
-  // After the estimate: Telegram shows the newest pinned message on top.
-  if (events) await postGuide(state, env, fetchImpl);
+  // Before the estimate: a state saved before 1.6.0 is moved over there.
+  await tidyUp(state, env, now, feedDue, fetchImpl);
+  if (feedDue) await updateEstimate(state, env, fetchImpl);
 
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
 }
@@ -180,18 +180,18 @@ async function readHeard(kv) {
 
 async function postWatch(state, env, now, fetchImpl) {
   const told = state.plan?.alerted;
-  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, fetchImpl))) return;
+  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, now, fetchImpl))) return;
   const planBack = Boolean(told && !state.plan?.alerted);
-  await postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, fetchImpl);
+  await postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, now, fetchImpl);
 }
 
 // Posts what a watch has to say. Not sent: the watch's state is put back, and
 // it tries again next minute.
-async function postAll(state, key, watch, env, fetchImpl) {
+async function postAll(state, key, watch, env, now, fetchImpl) {
   const snapshot = JSON.stringify(state[key] ?? null);
   for (const m of watch()) {
     try {
-      await toGroup(env, m.text, m.silent, fetchImpl);
+      await toGroup(state, env, m.text, { silent: m.silent, now, kind: key === "sos" ? "trip" : "note" }, fetchImpl);
       console.log(m.log);
     } catch (err) {
       console.log(`${m.log} failed (${err.message})`);
@@ -256,15 +256,31 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   await flushStops(state, env, fetchImpl);
   let done = true;
 
-  if (state.live && newest) {
+  if (state.live) state.live.since ??= state.live.time;
+  let renewed = false;
+  if (state.live && newest && !off && now - state.live.since >= RENEW_AFTER) {
+    // Telegram deletes nothing older than 48 hours: on a long trip a new map
+    // takes over in time, silently. If it cannot be sent, the old one moves on.
+    const old = state.live.messageId;
+    renewed = await startLive(state, newest, env, now, fetchImpl, true);
+    if (renewed) {
+      state.stopping = [...(state.stopping || []), old];
+      await flushStops(state, env, fetchImpl);
+    }
+  }
+  if (state.live && newest && !renewed) {
+    const lang = langOf(env, state);
     try {
-      await call(
+      // An edit without the buttons takes them away.
+      await callWithButtons(
         env,
         "editMessageLiveLocation",
         { chat_id: chat, message_id: state.live.messageId, latitude: newest.lat, longitude: newest.lon },
+        guideButtons(lang),
         fetchImpl,
       );
       state.live.time = newest.time;
+      state.live.face = lang;
       console.log("live: moved");
     } catch (err) {
       if (notModified(err)) {
@@ -274,20 +290,22 @@ export async function updateLive(state, events, env, now, fetchImpl) {
         await stopLive(state, env, fetchImpl);
         // A replacement is silent, also when its send has to be retried.
         state.restartSince = newest.time;
-        done = await startLive(state, newest, env, fetchImpl, true);
+        done = await startLive(state, newest, env, now, fetchImpl, true);
       }
     }
   } else if (!state.live && newest && !off) {
     // Any recent sign that tracking is on opens a live location: a device that
     // is not moving may send no track point for hours after the start. A lone
     // message has its own pin.
-    const tracking = fresh.some((e) => trackingState(e.event) === "on" && now - e.time < stopAfter(env));
+    // A point sent before «I'm back» and read after it opens nothing.
+    const ended = Math.max(state.tidy?.closedAt || 0, state.tidy?.back?.time || 0);
+    const tracking = fresh.some((e) => trackingState(e.event) === "on" && e.time > ended && now - e.time < stopAfter(env));
     // A replacement whose send failed is retried silently, while that trip lasts.
     const retry = now - (state.restartSince || 0) < stopAfter(env);
     // So is one that was closed at a rest: the trip goes on.
     const silent = retry || Boolean(state.rested);
     if (tracking || (retry && state.tracking?.on)) {
-      done = (await startLive(state, newest, env, fetchImpl, silent)) && done;
+      done = (await startLive(state, newest, env, now, fetchImpl, silent)) && done;
     }
   }
 
@@ -308,27 +326,34 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   }
 }
 
-async function startLive(state, point, env, fetchImpl, silent) {
+// The buttons must never cost the group its map: refused, it goes without them.
+async function callWithButtons(env, method, body, buttons, fetchImpl) {
   try {
-    const sent = await call(
-      env,
-      "sendLocation",
-      {
-        chat_id: env.TELEGRAM_CHAT_ID,
-        latitude: point.lat,
-        longitude: point.lon,
-        live_period: LIVE_FOREVER,
-        // The start of a trip rings once; a restart after a failed edit is silent.
-        disable_notification: silent,
-      },
-      fetchImpl,
-    );
-    state.live = { messageId: sent.message_id, time: point.time };
+    return await call(env, method, { ...body, reply_markup: buttons }, fetchImpl);
+  } catch (err) {
+    if (notModified(err) || !/button|markup|url/i.test(err.description || "")) throw err;
+    console.log(`live: buttons refused (${err.message})`);
+    return call(env, method, body, fetchImpl);
+  }
+}
+
+async function startLive(state, point, env, now, fetchImpl, silent) {
+  const lang = langOf(env, state);
+  const body = {
+    chat_id: env.TELEGRAM_CHAT_ID,
+    latitude: point.lat,
+    longitude: point.lon,
+    live_period: LIVE_FOREVER,
+    // The start of a trip rings once; a restart after a failed edit is silent.
+    disable_notification: silent,
+  };
+  try {
+    const sent = await callWithButtons(env, "sendLocation", body, guideButtons(lang), fetchImpl);
+    state.live = { messageId: sent.message_id, time: point.time, since: now, face: lang };
+    noteSent(state, sent.message_id, now, "map");
     state.pinNext = sent.message_id;
     state.restartSince = null;
     state.rested = undefined;
-    // Also after a silent restart: the guide must answer the map that moves.
-    state.guideFor = sent.message_id;
     console.log(silent ? "live: restarted" : "live: started");
     return true;
   } catch (err) {
@@ -337,8 +362,8 @@ async function startLive(state, point, env, fetchImpl, silent) {
   }
 }
 
-// The newest trip's live location is pinned, silently; the one before it is
-// unpinned only then, so the last trip stays at hand until the next one.
+// The newest live location is pinned, silently; the ones before it are unpinned
+// and deleted only then, so the last place stays at hand until there is a new one.
 // `livePins`: the live locations this Worker has pinned; `pinNext`: the one to
 // pin. It outlives `live`, so a pin or an unpin that failed is tried again
 // after the trip too.
@@ -376,6 +401,9 @@ async function pinLive(state, env, fetchImpl) {
     }
   }
   state.livePins = [...left, id];
+  const old = (state.tidy?.sent || []).filter((m) => m.kind === "map" && m.id !== id).map((m) => m.id);
+  queueDelete(state, [...old, ...pins.filter((p) => p !== id)]);
+  if (old.length) state.tidy.sent = state.tidy.sent.filter((m) => !old.includes(m.id));
 }
 
 const MAX_STOPS = 5;
@@ -399,9 +427,10 @@ async function stopLive(state, env, fetchImpl) {
 async function flushStops(state, env, fetchImpl) {
   if (!state.stopping?.length) return;
   const left = [];
+  const buttons = guideButtons(langOf(env, state), true);
   for (const id of state.stopping) {
     try {
-      await call(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id }, fetchImpl);
+      await callWithButtons(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id }, buttons, fetchImpl);
     } catch (err) {
       console.log(`live: stop failed (${err.message})`);
       if (err.status !== 400) left.push(id);
@@ -410,9 +439,11 @@ async function flushStops(state, env, fetchImpl) {
   state.stopping = left.length ? left : undefined;
 }
 
-// One pinned message, edited in place: an edit makes no notification.
-export async function updatePinned(state, env, fetchImpl) {
-  const chat = env.TELEGRAM_CHAT_ID;
+// The month's estimate: one message in the owner's private chat, pinned there
+// and edited in place, which makes no notification. The group has no use for it.
+export async function updateEstimate(state, env, fetchImpl) {
+  const chat = Number(ownerId(env, state));
+  if (!chat) return;
   const text = formatEstimate({
     month: state.month,
     counts: { ...count(state.ids), ...(await readMail(env.STATE, Date.parse(`${state.month}-01T00:00:00Z`))) },
@@ -423,35 +454,24 @@ export async function updatePinned(state, env, fetchImpl) {
     // A new language edits the pinned message in place, like a new number.
     lang: langOf(env, state),
   });
-  // A message sent but not pinned (no right, Telegram down) is pinned later,
-  // without sending another one.
-  if (state.pinned?.unpinned) await pin(state, env, fetchImpl);
-  if (state.pinned?.text === text) return;
+  // A message sent but not pinned is pinned later, without sending another one.
+  if (state.estimate?.unpinned) await pinEstimate(state, env, chat, fetchImpl);
+  if (state.estimate?.text === text) return;
 
-  if (state.pinned) {
+  const body = { chat_id: chat, text, parse_mode: "HTML", link_preview_options: { is_disabled: true } };
+  if (state.estimate) {
     try {
-      await call(
-        env,
-        "editMessageText",
-        {
-          chat_id: chat,
-          message_id: state.pinned.messageId,
-          text,
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-        },
-        fetchImpl,
-      );
-      state.pinned.text = text;
+      await call(env, "editMessageText", { ...body, message_id: state.estimate.messageId }, fetchImpl);
+      state.estimate.text = text;
       console.log("estimate: edited");
       return;
     } catch (err) {
       if (notModified(err)) {
-        state.pinned.text = text;
+        state.estimate.text = text;
         return;
       }
       // Only a message that is gone gets replaced; anything else is tried
-      // again next run rather than flooding the group with copies.
+      // again next run rather than flooding the chat with copies.
       if (!/not found|can't be edited/i.test(err.description || "")) {
         console.log(`estimate: edit failed (${err.message})`);
         return;
@@ -462,39 +482,27 @@ export async function updatePinned(state, env, fetchImpl) {
 
   let sent;
   try {
-    sent = await call(
-      env,
-      "sendMessage",
-      {
-        chat_id: chat,
-        text,
-        parse_mode: "HTML",
-        disable_notification: true,
-        link_preview_options: { is_disabled: true },
-      },
-      fetchImpl,
-    );
+    sent = await call(env, "sendMessage", { ...body, disable_notification: true }, fetchImpl);
   } catch (err) {
     console.log(`estimate: send failed (${err.message})`);
     return;
   }
-  state.pinned = { messageId: sent.message_id, text, unpinned: true };
+  state.estimate = { messageId: sent.message_id, text, unpinned: true };
   console.log("estimate: sent");
-  await pin(state, env, fetchImpl);
+  await pinEstimate(state, env, chat, fetchImpl);
 }
 
-async function pin(state, env, fetchImpl) {
+async function pinEstimate(state, env, chat, fetchImpl) {
   try {
     await call(
       env,
       "pinChatMessage",
-      { chat_id: env.TELEGRAM_CHAT_ID, message_id: state.pinned.messageId, disable_notification: true },
+      { chat_id: chat, message_id: state.estimate.messageId, disable_notification: true },
       fetchImpl,
     );
-    delete state.pinned.unpinned;
+    delete state.estimate.unpinned;
     console.log("estimate: pinned");
   } catch (err) {
-    // The bot needs the «Pin messages» right in the group; tried again next run.
     console.log(`estimate: pin failed (${err.message})`);
   }
 }
