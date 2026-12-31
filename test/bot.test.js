@@ -108,7 +108,8 @@ test("«✅ Вернулся» closes the plan and tells the group quietly", asy
   const [group] = tg.toGroup();
   assert.match(group.payload.text, /✅ <b>Сэм вернулся\.<\/b> План закрыт\./);
   assert.equal(group.payload.disable_notification, true);
-  assert.match(tg.toOwner()[1].payload.text, /Плана и так нет/);
+  assert.match(tg.toOwner()[1].payload.text, /Через 10 минут уберу/);
+  assert.equal(tg.toGroup().length, 1, "the second press is not news");
 });
 
 test("«📍 Статус» without a plan, and text the bot does not understand", async () => {

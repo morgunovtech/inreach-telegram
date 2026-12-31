@@ -75,13 +75,16 @@ export function fakeTelegram(responses = {}) {
   const impl = async (url, init) => {
     const method = url.split("/").pop();
     const payload = JSON.parse(init.body);
-    calls.push({ url, method, payload });
+    const entry = { url, method, payload };
+    calls.push(entry);
     const queue = responses[method];
     const r = Array.isArray(queue) ? queue.shift() : queue;
     if (r instanceof Error) throw r;
     if (r) return new Response(JSON.stringify(r.body), { status: r.status });
     if (method === "getUpdates") return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
-    return new Response(JSON.stringify({ ok: true, result: { message_id: nextId++ } }), { status: 200 });
+    // The id the message got, for a test that follows it to its deletion.
+    entry.id = nextId++;
+    return new Response(JSON.stringify({ ok: true, result: { message_id: entry.id } }), { status: 200 });
   };
   return { impl, calls };
 }
@@ -144,21 +147,26 @@ export function fakeKV(initial = {}) {
       this.puts++;
       store.set(k, v);
     },
+    async list({ prefix = "" } = {}) {
+      return { keys: [...store.keys()].filter((name) => name.startsWith(prefix)).map((name) => ({ name })) };
+    },
   };
 }
 
-// Answers for the group's guide and its pins without recording them, so that a
-// test can count the messages it is about. The guide has its own tests in
-// trip.test.js.
-export function besideGuide(impl) {
+// Answers for the group's resting post, the owner's estimate and the clean-up
+// without recording them, so that a test can count the messages it is about.
+// They have their own tests in tidy.test.js. `estimate`: record the estimate.
+export function besideTidy(impl, { estimate = false } = {}) {
   const FIRST = 900_000;
   let id = FIRST;
   return async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : {};
     const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
-    if (url.endsWith("/sendMessage") && /Как читать эту группу|How to read this group/.test(body.text)) {
-      return ok({ message_id: id++ });
+    if (/\/(sendMessage|editMessageText)$/.test(url)) {
+      if (/похода нет|Поход идёт|No trip now|A trip is on/.test(body.text)) return ok({ message_id: id++ });
+      if (!estimate && /оценка расходов|spending estimate/.test(body.text)) return ok({ message_id: id++ });
     }
+    if (/\/(deleteMessages?|editMessageReplyMarkup)$/.test(url)) return ok(true);
     if (/pinChatMessage$/i.test(url) && body.message_id >= FIRST) return ok(true);
     return impl(url, init);
   };

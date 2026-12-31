@@ -1,0 +1,315 @@
+// A group with nothing to read past: one pinned message, and no trace of a trip
+// once it is over. Telegram deletes only what is younger than 48 hours, so the
+// bot keeps the ids of what it posted and never the text.
+//
+// state.tidy:
+//   sent — what the bot posted: { id, time, kind }. «map»: a live location;
+//          «note»: an alarm, its end, «is back»; it may go in the middle of a long
+//          trip too, before it is two days old. «trip»: a plan, an SOS; it goes
+//          only when the trip is over
+//   back — the owner said «I'm back»: { time, name }
+//   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
+//   del  — ids to delete, until Telegram took them
+//   post — the post that stays: { id, text, pinned }
+//   rest — what it says after a trip: { name, time } or { stop }
+// The device's messages are posted by the mail handler, which must not write
+// `state`: each has a KV key «sent:<id>» that expires by itself.
+
+import { langOf, t } from "./i18n.js";
+import { lastPlace } from "./plan.js";
+import { sosOpen } from "./sos.js";
+import { call, esc, formatTime } from "./telegram.js";
+import { stoppedOnDevice } from "./track.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+export const SENT_PREFIX = "sent:";
+const LIMIT = 48 * HOUR;
+// An hour to spare for a run that fails.
+const LAST_CALL = 47 * HOUR;
+// A tap by mistake is undone by the next point or a new plan until then.
+export const BACK_DELAY_MIN = 10;
+// Tracking stopped and nobody said «I'm back».
+const AFTER_STOP = 12 * HOUR;
+// A live location is replaced at this age: with the longest gap between two
+// points and the 12 hours after the stop it is still younger than 48 hours.
+export const RENEW_AFTER = 30 * HOUR;
+// The free plan allows 50 requests in a run.
+const ONE_BY_ONE = 10;
+
+const notModified = (err) => /not modified/i.test(err.description || "");
+const isGone = (err) => /not found|can't be edited/i.test(err.description || "");
+
+export function noteSent(state, id, time, kind) {
+  if (!id) return;
+  state.tidy ??= {};
+  state.tidy.sent = [...(state.tidy.sent || []), { id, time, kind }];
+}
+
+export function queueDelete(state, ids) {
+  state.tidy ??= {};
+  const all = [...new Set([...(state.tidy.del || []), ...ids.filter(Boolean)])];
+  state.tidy.del = all.length ? all : undefined;
+}
+
+// The guide is on the live location itself: it takes no text, but its buttons
+// are text, and each opens the whole guide.
+export function guideButtons(lang, stopped = false) {
+  const url = t(lang, "guideUrl");
+  const lines = stopped ? [t(lang, "liveStopped")] : t(lang, "liveButtons");
+  return { inline_keyboard: [...lines, t(lang, "guideButton")].map((text) => [{ text, url }]) };
+}
+
+// Is there anything of a trip in the group that «I'm back» can end?
+export function hasTrip(state) {
+  const s = state.tidy || {};
+  return Boolean(
+    state.live ||
+      state.tracking?.on ||
+      state.livePins?.length ||
+      s.sent?.some((m) => m.kind !== "note") ||
+      s.rest?.stop ||
+      (state.contact?.time || 0) > (s.cleanedAt || 0),
+  );
+}
+
+export async function tidyUp(state, env, now, feedDue, fetchImpl) {
+  state.tidy ??= {};
+  const s = state.tidy;
+  if (feedDue) await moveOver(state, env, fetchImpl);
+  // The trip goes on: a point newer than «I'm back», or a new plan.
+  if (s.back && (state.tracking?.on || state.plan)) delete s.back;
+  // The last place in the post (`stop`) stays until there is a map again.
+  if (state.live || (inTrip(state) && !s.rest?.stop)) delete s.rest;
+  dropOld(state, now);
+  if (isOver(state, now)) await clean(state, env, now, fetchImpl);
+  else if (feedDue) await keepPost(state, env, fetchImpl);
+  await flushDeletes(state, env, fetchImpl);
+}
+
+// A state saved before 1.6.0: the guide was a message of its own, and the
+// estimate was pinned in the group. Its message becomes the post that stays:
+// an edit has no time limit, a deletion does.
+async function moveOver(state, env, fetchImpl) {
+  if (state.pinned) {
+    state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
+    delete state.pinned;
+  }
+  const lang = langOf(env, state);
+  if (state.live && state.live.face !== lang) {
+    try {
+      await call(
+        env,
+        "editMessageReplyMarkup",
+        { chat_id: env.TELEGRAM_CHAT_ID, message_id: state.live.messageId, reply_markup: guideButtons(lang) },
+        fetchImpl,
+      );
+    } catch (err) {
+      if (!notModified(err)) {
+        console.log(`live: buttons failed (${err.message})`);
+        return;
+      }
+    }
+    state.live.face = lang;
+  }
+  if (state.guide) queueDelete(state, [state.guide.messageId, ...(state.guide.old || [])]);
+  delete state.guide;
+  delete state.guideFor;
+}
+
+const inTrip = ({ live, plan, tracking }) => Boolean(live || plan || tracking?.on);
+const hasMap = ({ live, livePins }) => Boolean(live || livePins?.length);
+const alarmOpen = ({ plan, tracking }) => Boolean(plan?.alerted || plan?.deadlineAlerted || tracking?.alerted);
+
+function dropOld(state, now) {
+  const s = state.tidy;
+  if (!s.sent) return;
+  const quiet = !alarmOpen(state) && !sosOpen(state.sos, s.closedAt);
+  const left = [];
+  for (const m of s.sent) {
+    const age = now - m.time;
+    if (m.kind === "note" && quiet && age >= LAST_CALL) queueDelete(state, [m.id]);
+    else if (age < LIMIT) left.push(m);
+  }
+  s.sent = left.length ? left : undefined;
+}
+
+// «I'm back» settles an SOS that is gone from the feed, not one that is on. One
+// a day old with the owner back is history: Garmin may never show its cancel.
+export function sosHolds(state, back) {
+  return sosOpen(state.sos, Math.max(state.tidy?.closedAt || 0, back - 24 * HOUR)) === "sos";
+}
+
+// Never while anybody may still need what is in the group: a plan, an alarm or
+// an SOS is open, or the feed is down and a new start cannot be seen.
+function isOver(state, now) {
+  const s = state.tidy;
+  if (state.plan || alarmOpen(state)) return false;
+  if (s.back) {
+    return now - s.back.time >= BACK_DELAY_MIN * MINUTE && !sosHolds(state, s.back.time);
+  }
+  if (state.live || state.feedDownSince || sosOpen(state.sos, s.closedAt)) return false;
+  if (!stoppedOnDevice(state) || state.tracking.time <= (s.closedAt || 0)) return false;
+  return now - Math.max(state.tracking.time, state.contact?.time || 0) >= AFTER_STOP;
+}
+
+async function clean(state, env, now, fetchImpl) {
+  const s = state.tidy;
+  const end = s.back?.time ?? now;
+  let mails;
+  try {
+    mails = await mailIds(env.STATE, end);
+  } catch (err) {
+    console.log(`tidy: the messages were not listed (${err.message})`);
+    return;
+  }
+  // The post first: after a stop without «I'm back» it holds the last place,
+  // and nothing goes before the group has that.
+  s.rest = s.back ? { ...s.back } : { stop: state.tracking.time };
+  if (!(await writePost(state, env, fetchImpl))) {
+    delete s.rest;
+    return;
+  }
+  const maps = [state.live?.messageId, state.pinNext, ...(state.livePins || []), ...(state.stopping || [])];
+  for (const id of new Set(maps.filter(Boolean))) {
+    // Too old to delete, it is at least not pinned.
+    await tryCall(env, "unpinChatMessage", { message_id: id }, "tidy: unpin", fetchImpl);
+  }
+  if (state.live) state.stopping = [...(state.stopping || []), state.live.messageId];
+  queueDelete(state, [...maps, ...mails, ...(s.sent || []).filter((m) => m.time < end).map((m) => m.id)]);
+  const left = (s.sent || []).filter((m) => m.time >= end);
+  s.sent = left.length ? left : undefined;
+  state.live = null;
+  state.pinNext = null;
+  state.livePins = undefined;
+  state.restartSince = null;
+  state.rested = undefined;
+  s.closedAt = s.back?.time ?? state.tracking.time;
+  s.cleanedAt = now;
+  delete s.back;
+  console.log("tidy: the trip is over, the group is cleaned");
+  await pinPost(state, env, fetchImpl);
+}
+
+async function mailIds(kv, end) {
+  const ids = [];
+  const { keys } = await kv.list({ prefix: SENT_PREFIX });
+  for (const { name } of keys) {
+    const mail = JSON.parse((await kv.get(name)) || "null");
+    if (mail && mail.time < end) ids.push(...mail.ids);
+  }
+  return ids;
+}
+
+function postText(state, env) {
+  const lang = langOf(env, state);
+  const tz = env.TIME_ZONE || "UTC";
+  const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
+  const { rest } = state.tidy;
+  if (rest?.time) return t(lang, "restBack", esc(rest.name), time(rest.time));
+  if (rest) {
+    const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
+    return `${head}\n${lastPlace(state.contact, tz, lang)}`;
+  }
+  if (hasMap(state)) return t(lang, "restTrip");
+  if (inTrip(state)) return t(lang, "restNoMap");
+  return t(lang, "restPlain");
+}
+
+async function keepPost(state, env, fetchImpl) {
+  if (await writePost(state, env, fetchImpl)) await pinPost(state, env, fetchImpl);
+}
+
+// True: the group has the post as it should read, or needs none now.
+async function writePost(state, env, fetchImpl) {
+  const s = state.tidy;
+  const text = postText(state, env);
+  if (s.post?.text === text) return true;
+  const body = {
+    chat_id: env.TELEGRAM_CHAT_ID,
+    text,
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+  };
+  if (s.post) {
+    try {
+      await call(env, "editMessageText", { ...body, message_id: s.post.id }, fetchImpl);
+      s.post.text = text;
+      return true;
+    } catch (err) {
+      if (notModified(err)) {
+        s.post.text = text;
+        return true;
+      }
+      if (!isGone(err)) {
+        console.log(`post: edit failed (${err.message})`);
+        return false;
+      }
+      console.log("post: it is gone");
+      delete s.post;
+    }
+  }
+  // In a trip the map says it all; the post comes when the trip is over.
+  if (!s.rest && (inTrip(state) || hasMap(state))) return true;
+  try {
+    const sent = await call(env, "sendMessage", { ...body, disable_notification: true }, fetchImpl);
+    s.post = { id: sent.message_id, text, pinned: false };
+    console.log("post: sent");
+    return true;
+  } catch (err) {
+    console.log(`post: send failed (${err.message})`);
+    return false;
+  }
+}
+
+// One pin at a time: the map in a trip, the post when there is no map.
+async function pinPost(state, env, fetchImpl) {
+  const { post } = state.tidy;
+  if (!post) return;
+  const want = !state.livePins?.length;
+  if (post.pinned === want) return;
+  const body = { message_id: post.id, ...(want ? { disable_notification: true } : {}) };
+  const err = await tryCall(env, want ? "pinChatMessage" : "unpinChatMessage", body, "post: pin", fetchImpl);
+  // A 400 to an unpin: it is not pinned any more.
+  if (!err || (!want && err.status === 400)) post.pinned = want;
+  else if (want && isGone(err)) delete state.tidy.post;
+}
+
+async function flushDeletes(state, env, fetchImpl) {
+  const ids = state.tidy.del;
+  if (!ids) return;
+  const chat = env.TELEGRAM_CHAT_ID;
+  let left = ids.slice(100);
+  try {
+    await call(env, "deleteMessages", { chat_id: chat, message_ids: ids.slice(0, 100) }, fetchImpl);
+  } catch (err) {
+    console.log(`tidy: delete failed (${err.message})`);
+    left = ids;
+    // One that cannot be deleted may hold up the others.
+    if (err.status === 400) {
+      left = ids.slice(ONE_BY_ONE);
+      for (const id of ids.slice(0, ONE_BY_ONE)) {
+        const failed = await tryCall(env, "deleteMessage", { message_id: id }, "tidy: delete", fetchImpl);
+        if (failed && failed.status !== 400) left.push(id);
+      }
+    }
+  }
+  state.tidy.del = left.length ? left : undefined;
+}
+
+// Null when it worked, else the error, logged.
+async function tryCall(env, method, body, what, fetchImpl) {
+  try {
+    await call(env, method, { chat_id: env.TELEGRAM_CHAT_ID, ...body }, fetchImpl);
+    return null;
+  } catch (err) {
+    console.log(`${what} failed (${err.message})`);
+    return err;
+  }
+}
+
+// «… pinned a message»: a line for each pin of the bot. Only its own ones.
+export async function dropPinLine(msg, env, fetchImpl) {
+  if (!msg.pinned_message || String(msg.from?.id) !== env.TELEGRAM_BOT_TOKEN.split(":")[0]) return;
+  await tryCall(env, "deleteMessage", { chat_id: msg.chat.id, message_id: msg.message_id }, "tidy: pin line", fetchImpl);
+}

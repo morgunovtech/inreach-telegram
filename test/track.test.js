@@ -149,15 +149,15 @@ test("«✅ Вернулся» clears the alarm and tells the group; a new point
   assert.equal(w.state().tracking.on, true);
 });
 
-test("«✅ Вернулся» before any alarm: only the owner hears about it", async () => {
+test("«✅ Вернулся» before any alarm: the group hears it quietly, and no alarm comes", async () => {
   const w = setup();
   w.feed = [point("1", T0)];
   await w.run(T0 + 5 * MIN);
   w.says(buttons("ru").back);
   await w.run(T0 + 6 * MIN);
-  assert.match(w.owner()[0].text, /тревоги не будет/);
+  assert.match(w.owner()[0].text, /Группа знает/);
   await w.run(T0 + 9 * HOUR);
-  assert.deepEqual(w.group(), []);
+  assert.deepEqual(w.group().map((p) => [p.text, p.disable_notification]), [["✅ <b>Сэм вернулся.</b>", true]]);
 });
 
 test("«📍 Статус» says until when the bot waits for the track", async () => {

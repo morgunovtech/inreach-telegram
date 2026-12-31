@@ -1,0 +1,390 @@
+// One pinned message and a group that is clean after a trip.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { t } from "../src/i18n.js";
+import { STATE_KEY } from "../src/scheduled.js";
+import { BODY_EN, ENV, emailMessage, rawMail } from "./fixtures.js";
+import worker from "../src/index.js";
+import { HOUR, MIN, OWNER, T0, captureLogs, ev, off, point, setup } from "./world.js";
+
+const logs = captureLogs();
+const GROUP = ENV.TELEGRAM_CHAT_ID;
+const world = (o = {}) => setup({ all: true, ...o });
+const sent = (w, method) => w.telegram.calls.filter((c) => c.method === method).map((c) => c.payload);
+const labels = (p) => p.reply_markup.inline_keyboard.flat().map((b) => b.text);
+const deleted = (w) => [
+  ...sent(w, "deleteMessages").flatMap((p) => p.message_ids),
+  ...sent(w, "deleteMessage").map((p) => p.message_id),
+];
+// The text of the group's resting post, as it was last sent or edited.
+const rest = (w) =>
+  w.telegram.calls
+    .filter((c) => /^(sendMessage|editMessageText)$/.test(c.method) && c.payload.chat_id === GROUP)
+    .map((c) => c.payload.text)
+    .filter((x) => /похода нет|Поход идёт/.test(x))
+    .at(-1);
+const patch = (w, more) => w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), ...more }));
+
+// A message from the device; the mail handler reads the clock.
+async function deviceMessage(w, context, at) {
+  context.mock.timers.enable({ apis: ["Date"], now: at });
+  await worker.email(emailMessage(rawMail({ text: BODY_EN })), w.env, {}, w.impl);
+  context.mock.timers.reset();
+}
+
+async function trip(w) {
+  w.feed = [point("1", T0)];
+  await w.run(T0);
+  return w.state().live.messageId;
+}
+async function stopped(w) {
+  const id = await trip(w);
+  w.feed.push(off("2", T0 + HOUR));
+  await w.run(T0 + HOUR);
+  return id;
+}
+
+test("the live location itself carries the guide: buttons under it, and nothing else is pinned", async () => {
+  const w = world();
+  const id = await trip(w);
+  const map = sent(w, "sendLocation")[0];
+  assert.deepEqual(labels(map), [...t("ru", "liveButtons"), t("ru", "guideButton")]);
+  for (const b of map.reply_markup.inline_keyboard.flat()) {
+    assert.equal(b.url, t("ru", "guideUrl"));
+    assert.ok([...b.text].length <= 36, `${b.text}: fits a phone`);
+  }
+  assert.deepEqual(sent(w, "pinChatMessage").filter((p) => p.chat_id === GROUP).map((p) => p.message_id), [id]);
+  assert.deepEqual(w.group(), []);
+  // An edit without the buttons would take them away.
+  w.feed.push(point("2", T0 + 5 * MIN, { lat: "41.6" }));
+  await w.run(T0 + 5 * MIN);
+  assert.deepEqual(sent(w, "editMessageLiveLocation")[0].reply_markup, map.reply_markup);
+  w.feed.push(off("3", T0 + 10 * MIN));
+  await w.run(T0 + 10 * MIN);
+  assert.deepEqual(labels(sent(w, "stopMessageLiveLocation")[0]), [t("ru", "liveStopped"), t("ru", "guideButton")]);
+});
+
+test("the page behind the buttons exists in both languages", () => {
+  for (const lang of ["ru", "en"]) {
+    const path = t(lang, "guideUrl").replace("https://github.com/morgunovtech/inreach-telegram/blob/main/", "");
+    assert.match(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), /^# /);
+  }
+});
+
+test("buttons Telegram does not take must not cost the group its map", async () => {
+  const bad = { status: 400, body: { ok: false, description: "Bad Request: BUTTON_URL_INVALID" } };
+  const w = world({ tg: { sendLocation: [bad] } });
+  await trip(w);
+  assert.equal(sent(w, "sendLocation").length, 2);
+  assert.equal(sent(w, "sendLocation")[1].reply_markup, undefined);
+  assert.ok(w.state().live);
+});
+
+test("the update in the middle of a trip: the old guide goes, the buttons come, the estimate moves to the owner", async () => {
+  const w = world({ tracking: { on: true, time: T0 - HOUR } });
+  patch(w, {
+    live: { messageId: 33, time: T0 - HOUR },
+    livePins: [33],
+    guide: { messageId: 35, old: [31] },
+    pinned: { messageId: 7, text: "old" },
+    seen: T0 - HOUR,
+    contact: { time: T0 - HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - HOUR },
+  });
+  await w.run(T0);
+  assert.equal(sent(w, "editMessageReplyMarkup")[0].message_id, 33);
+  assert.deepEqual(deleted(w).sort(), [31, 35]);
+  assert.equal(w.state().guide, undefined);
+  const est = sent(w, "sendMessage").filter((p) => /оценка расходов/.test(p.text));
+  assert.deepEqual(est.map((p) => p.chat_id), [OWNER]);
+  assert.equal(est[0].disable_notification, true);
+  // The estimate's old message becomes the post that stays; the map is the one pin.
+  assert.equal(sent(w, "editMessageText")[0].message_id, 7);
+  assert.match(rest(w), /Поход идёт/);
+  assert.deepEqual(sent(w, "unpinChatMessage").map((p) => p.message_id), [7]);
+  const calls = w.telegram.calls.length;
+  await w.run(T0 + 5 * MIN);
+  assert.equal(w.telegram.calls.length, calls, "once");
+});
+
+test("«pinned a message» lines of the bot are removed, people's are not", async () => {
+  const w = world();
+  const line = (id, from, chat) =>
+    w.inbox.push({ update_id: id, message: { message_id: id, chat, from: { id: from }, pinned_message: { message_id: 1 } } });
+  line(501, 123, { id: Number(GROUP), type: "group" });
+  line(502, 777, { id: Number(GROUP), type: "group" });
+  line(503, 123, { id: OWNER, type: "private" });
+  w.inbox.push({ update_id: 504, message: { message_id: 504, chat: { id: Number(GROUP), type: "group" }, from: { id: 123 }, text: "x" } });
+  await w.run(T0 + MIN);
+  assert.deepEqual(sent(w, "deleteMessage"), [
+    { chat_id: Number(GROUP), message_id: 501 },
+    { chat_id: OWNER, message_id: 503 },
+  ]);
+});
+
+test("«I'm back»: ten minutes later everything of the trip is gone and one post stays", async (c) => {
+  const w = world();
+  w.says("Маршрут: А → Б\nВернусь: 20:00 13.12");
+  const map = await trip(w);
+  const plan = w.group()[0];
+  assert.match(plan.text, /План/);
+  await deviceMessage(w, c, T0 + MIN);
+  w.feed.push(off("2", T0 + HOUR));
+  await w.run(T0 + HOUR);
+  const before = w.telegram.calls.length;
+  w.says("✅ Вернулся", 2);
+  await w.run(T0 + 2 * HOUR);
+  assert.match(w.group().at(-1).text, /вернулся/);
+  assert.match(w.owner().at(-1).text, /10 минут/);
+  await w.run(T0 + 2 * HOUR + 5 * MIN);
+  assert.deepEqual(deleted(w), [], "a tap by mistake has time to be undone by a new point");
+  await w.run(T0 + 2 * HOUR + 10 * MIN);
+  const gone = deleted(w);
+  assert.ok(gone.includes(map));
+  assert.equal(new Set(gone).size, gone.length);
+  assert.equal(gone.length, 4, "the map, the plan, the device's message and its pin");
+  assert.match(rest(w), /Сэм вернулся.*\n.*похода нет/s);
+  assert.doesNotMatch(rest(w), /Последнее место/);
+  // The post is pinned; «back» itself stays for the group to see, two days at most.
+  assert.ok(w.telegram.calls.slice(before).some((c) => c.method === "pinChatMessage" && c.payload.chat_id === GROUP));
+  await w.run(T0 + 2 * HOUR + 47 * HOUR);
+  assert.equal(deleted(w).length, 5);
+  await w.run(T0 + 2 * HOUR + 48 * HOUR);
+  assert.equal(deleted(w).length, 5);
+});
+
+test("«I'm back» with the track on closes the map; a point sent before it opens nothing", async () => {
+  const w = world();
+  const map = await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  assert.match(w.owner().at(-1).text, /Трек на приборе ещё включён/);
+  await w.run(T0 + HOUR + 10 * MIN);
+  assert.ok(deleted(w).includes(map));
+  assert.equal(w.state().live, null);
+  w.feed.push(point("2", T0 + HOUR - MIN));
+  await w.run(T0 + HOUR + 15 * MIN);
+  assert.equal(sent(w, "sendLocation").length, 1);
+  // The trip does go on: the map is back with the next point.
+  w.feed.push(point("3", T0 + 2 * HOUR));
+  await w.run(T0 + 2 * HOUR);
+  assert.equal(sent(w, "sendLocation").length, 2);
+  assert.match(rest(w), /Поход идёт/);
+});
+
+test("a new point within ten minutes of «I'm back» keeps everything", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  w.feed.push(point("2", T0 + HOUR + 2 * MIN));
+  await w.run(T0 + HOUR + 5 * MIN);
+  await w.run(T0 + HOUR + 10 * MIN);
+  await w.run(T0 + 3 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  assert.ok(w.state().live);
+});
+
+test("«I'm back» after nothing says so and tells nobody; twice tells the group once", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  w.says("✅ Вернулся", 2);
+  await w.run(T0 + HOUR);
+  assert.equal(w.group().length, 1);
+  await w.run(T0 + HOUR + 10 * MIN);
+  w.says("✅ Вернулся", 3);
+  await w.run(T0 + 3 * HOUR);
+  assert.equal(w.group().length, 1);
+  assert.equal(w.owner().at(-1).text, t("ru", "noPlanToClose"));
+});
+
+test("no «I'm back»: cleaned twelve hours after the stop, and the last place stays in the pinned post", async () => {
+  const w = world();
+  const map = await stopped(w);
+  await w.run(T0 + 12 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  await w.run(T0 + 13 * HOUR);
+  assert.deepEqual(deleted(w), [map]);
+  assert.match(rest(w), /похода нет/);
+  assert.match(rest(w), /не отмечено/);
+  assert.match(rest(w), /41\.50000, 69\.25000/);
+  // «I'm back» said later takes the place away.
+  w.says("✅ Вернулся");
+  await w.run(T0 + 14 * HOUR);
+  await w.run(T0 + 14 * HOUR + 10 * MIN);
+  assert.match(rest(w), /Сэм вернулся/);
+  assert.doesNotMatch(rest(w), /41\.5/);
+});
+
+test("cleaned overnight, tracking on again without a fix: the last place stays until the new map", async () => {
+  const w = world();
+  await stopped(w);
+  await w.run(T0 + 13 * HOUR);
+  w.feed.push(ev("3", T0 + 14 * HOUR, "Tracking turned on from device.", { fix: "False" }));
+  await w.run(T0 + 14 * HOUR);
+  assert.match(rest(w), /Поход идёт.*Карта появится.*41\.50000, 69\.25000/s);
+  w.feed.push(point("4", T0 + 15 * HOUR));
+  await w.run(T0 + 15 * HOUR);
+  assert.match(rest(w), /на закреплённой карте/);
+  assert.doesNotMatch(rest(w), /41\.5/);
+});
+
+test("a plan before the track: the post does not send anybody to a map that is not there", async () => {
+  const w = world();
+  await w.run(T0);
+  w.says("Маршрут: А → Б\nВернусь: 20:00 13.12");
+  await w.run(T0 + 5 * MIN);
+  assert.match(rest(w), /Поход идёт.*Карта появится/s);
+  assert.doesNotMatch(rest(w), /место/);
+});
+
+test("the last place is in the post before the map goes: no post, nothing is deleted", async () => {
+  const w = world();
+  await stopped(w);
+  const real = w.telegram.impl;
+  let down = true;
+  w.wrap = (url, init) =>
+    down && /похода нет/.test(init.body) ? Promise.resolve(new Response('{"ok":false}', { status: 502 })) : real(url, init);
+  await w.run(T0 + 13 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  down = false;
+  await w.run(T0 + 13 * HOUR + 5 * MIN);
+  assert.equal(deleted(w).length, 1);
+});
+
+test("nothing is cleaned while the plan, an alarm or an SOS is open, or the feed is down", async () => {
+  const open = {
+    plan: { plan: { name: "Сэм", start: T0, deadline: T0 + 90 * HOUR, every: null, lines: [] } },
+    alarm: { tracking: { on: false, time: T0 + HOUR, id: "2", alerted: "silence", quietSince: T0 + 90 * HOUR, gaveUp: true } },
+    sos: { sos: { from: T0 - HOUR, declared: T0 + 30 * MIN, since: T0 + 30 * MIN, told: "sos" } },
+  };
+  for (const [name, more] of Object.entries(open)) {
+    const w = world();
+    await stopped(w);
+    patch(w, more);
+    await w.run(T0 + 14 * HOUR);
+    assert.deepEqual(deleted(w), [], name);
+  }
+  const w = world();
+  await stopped(w);
+  w.feed = 500;
+  await w.run(T0 + 14 * HOUR);
+  assert.deepEqual(deleted(w), [], "feed");
+});
+
+test("«I'm back» does not clean an SOS nobody cancelled; the owner is told", async () => {
+  const w = world();
+  await trip(w);
+  w.feed.push(ev("2", T0 + 5 * MIN, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(T0 + 5 * MIN);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 10 * MIN);
+  assert.match(w.owner().at(-1).text, /SOS/);
+  await w.run(T0 + 30 * MIN);
+  assert.deepEqual(deleted(w), []);
+  w.feed.push(ev("3", T0 + 32 * MIN, "Emergency canceled from device."));
+  await w.run(T0 + 35 * MIN);
+  await w.run(T0 + 50 * MIN);
+  assert.ok(deleted(w).length > 0);
+});
+
+test("an SOS of an earlier trip that Garmin never cancelled does not stop the clean-up", async () => {
+  const w = world();
+  await trip(w);
+  patch(w, { sos: { from: T0 - 90 * HOUR, declared: T0 - 80 * HOUR, since: T0 - 80 * HOUR, told: "sos" } });
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  assert.match(w.owner().at(-1).text, /10 минут/);
+  await w.run(T0 + HOUR + 10 * MIN);
+  assert.ok(deleted(w).length > 0);
+});
+
+test("a map deleted by hand: its buttons are not asked for every minute", async () => {
+  const gone = { status: 400, body: { ok: false, description: "Bad Request: message to edit not found" } };
+  const w = world({ tracking: { on: true, time: T0 }, tg: { editMessageReplyMarkup: gone } });
+  patch(w, { live: { messageId: 33, time: T0 }, livePins: [33], seen: T0 });
+  for (let m = 1; m <= 5; m++) await w.run(T0 + m * MIN);
+  assert.equal(sent(w, "editMessageReplyMarkup").length, 1);
+});
+
+test("the language of the buttons follows /lang", async () => {
+  const w = world();
+  await trip(w);
+  w.says("/lang en");
+  await w.run(T0 + 5 * MIN);
+  assert.deepEqual(labels(sent(w, "editMessageReplyMarkup")[0]), [...t("en", "liveButtons"), t("en", "guideButton")]);
+});
+
+test("a stop and a start next morning: only the new map stays", async () => {
+  const w = world();
+  const first = await stopped(w);
+  w.feed.push(ev("3", T0 + 9 * HOUR, "Tracking turned on from device."));
+  await w.run(T0 + 9 * HOUR);
+  await w.run(T0 + 9 * HOUR + MIN);
+  assert.deepEqual(deleted(w), [first]);
+  assert.notEqual(w.state().live.messageId, first);
+});
+
+test("a long trip: the map is renewed before Telegram forbids deleting it, silently", async () => {
+  const w = world({ env: { LIVE_STOP_AFTER_MIN: "300" } });
+  const first = await trip(w);
+  for (let h = 3; h <= 33; h += 3) {
+    w.feed.push(point(String(h), T0 + h * HOUR, { lat: String(41.5 + h / 100) }));
+    await w.run(T0 + h * HOUR);
+  }
+  assert.equal(sent(w, "sendLocation").length, 2);
+  assert.equal(sent(w, "sendLocation")[1].disable_notification, true);
+  await w.run(T0 + 33 * HOUR + MIN);
+  assert.deepEqual(deleted(w), [first]);
+  assert.deepEqual(w.group(), []);
+});
+
+test("a long trip: a closed alarm goes before it is two days old, the device's messages stay", async (c) => {
+  const w = world({ env: { LIVE_STOP_AFTER_MIN: "300" } });
+  await trip(w);
+  await deviceMessage(w, c, T0 + MIN);
+  // The mail in the fixture was sent at 14:15.
+  await w.run(T0 + 10 * HOUR);
+  const call = (re) => w.telegram.calls.find((x) => x.method === "sendMessage" && re.test(x.payload.text));
+  const alarm = call(/Давно нет сигнала/).id;
+  for (let h = 11; h <= 56; h += 3) {
+    w.feed.push(point(String(h), T0 + h * HOUR));
+    await w.run(T0 + h * HOUR);
+  }
+  assert.ok(!deleted(w).includes(alarm), "46 hours old");
+  await w.run(T0 + 57 * HOUR);
+  assert.ok(deleted(w).includes(alarm));
+  assert.ok(!deleted(w).includes(call(/Ответить на устройство/).id));
+});
+
+test("a deletion that failed is tried again; one Telegram refuses is not repeated for ever", async () => {
+  const w = world({
+    tg: {
+      deleteMessages: [
+        { status: 502, body: { ok: false, description: "Bad Gateway" } },
+        { status: 400, body: { ok: false, description: "Bad Request: message can't be deleted" } },
+      ],
+      deleteMessage: [{ status: 400, body: { ok: false, description: "Bad Request: message can't be deleted" } }],
+    },
+  });
+  await stopped(w);
+  await w.run(T0 + 13 * HOUR);
+  assert.equal(w.state().tidy.del.length, 1);
+  await w.run(T0 + 13 * HOUR + MIN);
+  assert.equal(w.state().tidy.del, undefined);
+  const n = w.telegram.calls.length;
+  await w.run(T0 + 13 * HOUR + 2 * MIN);
+  assert.equal(w.telegram.calls.length, n);
+  assert.doesNotMatch(logs.join("\n"), /41\.5|69\.25|Сэм/);
+});
+
+test("a mail whose id could not be kept is still delivered", async () => {
+  const w = world();
+  w.kv.put = async () => {
+    throw new Error("KV down");
+  };
+  await worker.email(emailMessage(rawMail({ text: BODY_EN })), w.env, {}, w.impl);
+  assert.equal(w.group().length, 1);
+});

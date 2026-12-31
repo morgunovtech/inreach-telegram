@@ -2,9 +2,9 @@
 
 Your family sees your Garmin inReach messages and position in a private Telegram group, without installing Garmin Messenger. A small Cloudflare Worker that you set up yourself passes the messages on, moves a live location while tracking is on, estimates the month's cost and raises an alarm when the device goes silent. Not an SOS replacement.
 
-**Status:** v1.5.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.6.0, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
-<img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: the pinned monthly spending estimate, a live location, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
+<img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: one pinned live location with the guide for the group on its buttons, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
 *A drawn mock with made-up data, in Russian; the bot also speaks English.*
 
@@ -31,7 +31,7 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 |---|:---:|:---:|
 | Device messages in the group, with their map pin | yes | |
 | The live location moving while tracking is on (confirmed by the author on 2026-12-25) | yes | |
-| The pinned spending estimate | yes | |
+| The spending estimate (in the owner's private chat since 1.6.0) | yes | |
 | The bot's private chat | yes | |
 | The silence alert of a trip plan (since 1.1.0) | | not yet seen in production |
 | Counting check-ins from the mail (since 1.1.1) | | not yet seen in production |
@@ -40,12 +40,14 @@ Your family sees your Garmin inReach messages and position in a private Telegram
 | The alarm when the track goes silent (since 1.3.0) | | not yet seen in production |
 | The SOS signal (since 1.3.0) | | not yet seen in production |
 | The check of the owner's name (since 1.4.0) | yes | |
+| The clean-up of the group after a trip (since 1.6.0) | | not yet seen in production |
 
 ## What it does
 
 - **Messages.** Each one arrives with its text, send time, coordinates, links to Google Maps, Yandex Maps and OpenStreetMap, Garmin's reply link and a map pin. Only mail signed by Garmin is accepted. With `OWNER_NAME` set, a message under another sender's name comes marked «may be someone else's device», without a map pin, and does not quiet the silence alarm. If Telegram is down, the Worker asks Garmin to deliver the mail again later.
-- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 5 hours. With it comes a pinned guide for the group: what is normal, when to call, what not to do.
-- **Spending estimate.** One pinned message shows the month's track points, messages and check-ins, and what they cost over the plan. The prices are settings. It is an estimate; Garmin's bill is the truth.
+- **Live location.** While tracking is on, one pinned live location in the group moves with each new track point. It stops when you turn tracking off, or when no point came for 5 hours. Its buttons are the guide for the group: what is normal, when to call, what not to do.
+- **A clean group.** After «✅ I'm back» (or 12 hours after tracking was turned off) the bot deletes its maps, alarms, plans and the device's messages, and leaves one pinned post: no trip now. It never deletes what people wrote. Telegram lets a bot delete only what is younger than 48 hours, so on a longer trip the older plans and device messages stay.
+- **Spending estimate.** One pinned message in your private chat with the bot shows the month's track points, messages and check-ins, and what they cost over the plan. The prices are settings. It is an estimate; Garmin's bill is the truth.
 - **Alarm when the track goes silent.** Tracking is on and no signal came for 5 hours: the group gets one loud message with the last position, the number to call and a text to read out to the rescuers. No plan is needed.
 - **Silence watch for a trip plan.** You send the bot your route, how often to expect contact and when you will be back. If contact or your return is overdue, the group gets an alert with the plan and the last position. For a trip with a night in camp ask for contact every 9 hours or so: a device at rest is heard from about once in 4 hours.
 - **SOS, passed on to the group.** If the MapShare feed shows an SOS, the group gets one loud message. Do not count on it: Garmin says that messages sent in SOS mode are omitted from ordinary feeds.
@@ -60,13 +62,13 @@ The Worker answers no HTTP requests (`workers_dev = false`, no routes) and store
 
 | Host | Why | What it gets |
 |---|---|---|
-| `api.telegram.org` | Bot API: posting to the group, the live location, the pinned estimate, reading the bot's private chat (`getUpdates`) | what you want in the group: the messages with their time and position, the plans, the alerts and the estimate |
+| `api.telegram.org` | Bot API: posting to the group and deleting the bot's own messages there, the live location, the estimate in the bot's private chat, reading the bot's private chat (`getUpdates`) | what you want in the group: the messages with their time and position, the plans and the alerts; and the estimate, for you alone |
 | `share.garmin.com` | the account's MapShare KML feed, every 5 minutes | the map's name and its access code (HTTP Basic auth) |
 
 Garmin's reply link (`inreachlink.com`) and the Google, Yandex and OpenStreetMap links are built into the message for people to open; the Worker never calls them.
 
-- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes owner=yes` (`owner` is `yes`, `no` or `unset`; plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `plan: set | closed by the owner | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off | closed by the owner`, `sos: alert | canceled | gone`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
-- **What KV holds.** One key `state`: the newest point's time, the ids of the live location and the pinned messages, the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), last month's total and the text of the pinned estimate, the owner's Telegram id, the chat's language, the current plan as you wrote it, whether tracking is on, and the last SOS's times. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. No text of a device message. It is written only when something changed (KV's free plan allows 1000 writes a day).
+- **Logs without content.** Workers Logs keep `delivered (dmarc pass): text=yes position=yes pin=yes reply-link=yes owner=yes` (`owner` is `yes`, `no` or `unset`; plus `mapshare-invite` for an invitation) or `refused: <which check failed>`, never the text, the coordinates or the addresses. The cron logs `live: started | moved | restarted | pinned | stopped (…)`, `post: sent | edit failed (…)`, `tidy: the trip is over, the group is cleaned`, `estimate: edited | sent | pinned | pin failed (…)`, `feed: HTTP <status>`, `back: closed by the owner`, `plan: set | silence alert | contact is back | deadline alert`, `track: silence alert | cannot check, the feed is down | contact is back | was turned off`, `sos: alert | canceled | gone`, the month's counts by kind once a day, and the names of event types it does not know. Invocation logs (a line per mail with its addresses) are off.
+- **What KV holds.** One key `state`: the newest point's time, the ids and times of the bot's messages in the group (to delete them later), the text of the pinned post (after a trip it can name the owner or the last position), the month's event ids by kind, the last contact (time and last fixed position, for the silence alert), last month's total and the text of the estimate, the owner's Telegram id, the chat's language, the current plan as you wrote it, whether tracking is on, and the last SOS's times. A second key `heard` holds the time and position of the newest mail, and one key a month `mail:YYYY-MM` the number of messages and check-ins that came by mail. A key `sent:<id>` for each device message in the group holds its time and message ids for 48 hours. No text of a device message. It is written only when something changed (KV's free plan allows 1000 writes a day).
 - **Secrets** — the bot token, the group's id, the MapShare access code and the owner's name — are Worker secrets, never in the repository.
 
 ## The bot in a private chat
@@ -183,7 +185,7 @@ By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves 
 | Routing rule `inreach@sat.example.com` → Worker | Cloudflare → your domain → Email Routing → Routes | `npx wrangler email routing rules delete example.com <rule-id>` |
 | Garmin contact with the Worker's address, recipient of the presets and the three check-ins | explore.garmin.com | delete the contact, sync the device |
 | MapShare on, with an access code (it replaced LiveTrack) | explore.garmin.com → Social | turn MapShare off, or *Switch to LiveTrack* |
-| Pinned estimate, live locations, plans and alerts in the group; the owner's private chat with the bot | Telegram | unpin and delete the messages |
+| The pinned post, live locations, plans and alerts in the group; the owner's private chat with the bot, with the estimate | Telegram | unpin and delete the messages |
 | SonarQube Cloud: the project `morgunovtech_inreach-telegram` (automatic analysis, no token here) and its GitHub App on this repository | sonarcloud.io; GitHub → Settings → Applications | delete the project on sonarcloud.io, remove the repository from the app's installation |
 
 ## How to delete the project completely

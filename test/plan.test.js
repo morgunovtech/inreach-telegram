@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import worker from "../src/index.js";
 import { dueAt, formatDuration, parseEvery, parsePlan, parseWhen, tzOffset } from "../src/plan.js";
 import { HEARD_KEY, STATE_KEY, mergeContact, runCron } from "../src/scheduled.js";
-import { ENV, besideGuide, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
+import { ENV, besideTidy, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -107,7 +107,7 @@ function setup({ plan, contact, feed = [], tg = {} } = {}) {
   w.impl = async (url, init) => {
     if (url.startsWith("https://share.garmin.com/")) return new Response(kml(w.feed), { status: 200 });
     if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
-    return besideGuide(telegram.impl)(url, init);
+    return besideTidy(telegram.impl)(url, init);
   };
   w.env = {
     ...ENV,

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach } from "node:test";
 
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { ENV, besideGuide, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
+import { ENV, besideTidy, fakeKV, fakeTelegram, kml, placemark } from "./fixtures.js";
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -27,12 +27,15 @@ export function captureLogs() {
 }
 
 // The cron after the update, with a feed, Telegram and the owner's inbox.
-// `guide`: the group's guide is recorded with the other calls (never in `group`).
-export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg = {}, guide = false } = {}) {
+// `all`: the resting post, the estimate and the clean-up are recorded with the
+// other calls (never in `group` and `owner`). `w.wrap` stands before Telegram.
+export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {}, tg = {}, all = false } = {}) {
   const state = { month: "2026-12", fullAt: T0, ids: {}, owner: String(OWNER), tracking, plan };
   const kv = fakeKV({ [STATE_KEY]: JSON.stringify(state) });
   const telegram = fakeTelegram(tg);
   const w = { kv, telegram, feed: [], inbox: [], feedCalls: [] };
+  const tell = (url, init) => (w.wrap || telegram.impl)(url, init);
+  const answer = all ? tell : besideTidy(tell);
   w.impl = async (url, init) => {
     if (url.startsWith("https://share.garmin.com/")) {
       w.feedCalls.push(url);
@@ -43,7 +46,7 @@ export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {
     if (url.endsWith("/getUpdates")) {
       return new Response(JSON.stringify({ ok: true, result: w.inbox.splice(0) }), { status: 200 });
     }
-    return (guide ? telegram.impl : besideGuide(telegram.impl))(url, init);
+    return answer(url, init);
   };
   w.env = {
     ...ENV,
@@ -62,7 +65,7 @@ export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {
     });
   const texts = (chat) =>
     telegram.calls
-      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/оценка расходов|Как читать эту группу/.test(c.payload.text))
+      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/оценка расходов|похода нет|Поход идёт/.test(c.payload.text))
       .map((c) => c.payload);
   w.group = () => texts(ENV.TELEGRAM_CHAT_ID);
   w.owner = () => texts(OWNER);

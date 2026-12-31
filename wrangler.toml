@@ -19,8 +19,10 @@ workers_dev = false
 crons = ["* * * * *"]
 
 # Key «state»: the newest point's time, message ids, the month's event ids by
-# kind, the trip plan, whether tracking is on, the last SOS's times, the last contact and position. Key «heard»: the time and
-# position of the last mail. Nothing else of the feed or the messages.
+# kind, the trip plan, whether tracking is on, the last SOS's times, the last
+# contact and position, the pinned post's text. Key «heard»: the time and
+# position of the last mail. Keys «sent:<id>»: a device message's time and ids in
+# the group, for 48 hours. Nothing else of the feed or the messages.
 [[kv_namespaces]]
 binding = "STATE"
 id = "b63dcad4780f46958927e70471d639d3"
@@ -58,7 +60,7 @@ RESCUE_PHONE = "112"
 # /lang in the chat. Without it the first /start takes the owner's Telegram
 # language, and before that the bot speaks Russian.
 # BOT_LANG = "en"
-# The plan, for the pinned estimate (inReach Essential, renews on the 1st;
+# The plan, for the estimate (inReach Essential, renews on the 1st;
 # garmin.com/en-US/p/837461 and Garmin's mail of 2026-08-01). Check-ins are
 # free and unlimited. Change these when the plan or the prices change.
 PLAN_PRICE = "14.99"

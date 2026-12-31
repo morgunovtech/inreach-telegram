@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders the README pictures from the HTML mocks next to this file:
-#   docs/telegram-group.png   telegram-group.html at 900×1180, 2×
+#   docs/telegram-group.png   telegram-group.html at 900×1010, 2×
 #   docs/social-preview.png   social-preview.html at 1280×640, 1×
 # Needs Google Chrome (headless, as the family kit's shots.mjs drives it) and
 # ImageMagick (`magick`, to cut the PNGs to a 256-colour palette).
@@ -22,5 +22,5 @@ shot() { # page width height scale out
   echo "$5: $(magick identify -format '%wx%h' "$5"), $(($(wc -c <"$5") / 1024)) KB"
 }
 
-shot telegram-group.html 900 1180 2 "$docs/telegram-group.png"
+shot telegram-group.html 900 1010 2 "$docs/telegram-group.png"
 shot social-preview.html 1280 640 1 "$docs/social-preview.png"

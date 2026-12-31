@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import worker from "../src/index.js";
 import { formatEstimate, monthKey, monthStart, prices } from "../src/estimate.js";
 import { STATE_KEY, runCron } from "../src/scheduled.js";
-import { BODY_EN, ENV, besideGuide, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
+import { BODY_EN, ENV, besideTidy, emailMessage, fakeKV, fakeTelegram, kml, placemark, rawMail } from "./fixtures.js";
 
 let logs;
 const realLog = console.log;
@@ -24,6 +24,8 @@ function cronEnv(kv = fakeKV()) {
   return {
     ...ENV,
     STATE: kv,
+    // The estimate goes to the owner.
+    TELEGRAM_OWNER_ID: "111",
     MAPSHARE_NAME: "TESTMAP",
     MAPSHARE_PASSWORD: "pw",
     LIVE_STOP_AFTER_MIN: "60",
@@ -49,7 +51,7 @@ function world(tgResponses = {}) {
     }
     // The bot's own inbox is tested in bot.test.js; here it is empty.
     if (url.endsWith("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [] }), { status: 200 });
-    return besideGuide(tg.impl)(url, init);
+    return besideTidy(tg.impl, { estimate: true })(url, init);
   };
   w.methods = () => tg.calls.map((c) => c.method);
   w.reset = () => tg.calls.splice(0);
@@ -82,7 +84,7 @@ test("the first tracking point opens one live location and the estimate is pinne
   const s = state(kv);
   assert.equal(s.live.messageId, 100);
   assert.deepEqual(s.livePins, [100]);
-  assert.equal(s.pinned.messageId, 102);
+  assert.equal(s.estimate.messageId, 102);
   assert.match(w.feedCalls[0], /d1=2026-12-01T00%3A00z/); // first run: the whole month
 });
 
@@ -457,7 +459,8 @@ test("a feed that does not answer is noted once in the estimate, the live locati
   await runCron(env, T0 + 10 * MIN, w.impl);
   assert.deepEqual(w.methods(), []); // same text: no edit
   await runCron(env, T0 + 60 * MIN, w.impl);
-  assert.deepEqual(w.methods(), ["stopMessageLiveLocation"]);
+  assert.deepEqual(w.methods(), ["stopMessageLiveLocation", "sendMessage"]);
+  assert.match(w.tg.calls[1].payload.text, /Не вижу карту Garmin/); // to the owner
   assert.match(logs.join("\n"), /feed: HTTP 503/);
 });
 
@@ -478,7 +481,7 @@ test("a deleted pinned message is sent and pinned again; other edit errors wait"
   w.reset();
   await runCron(env, T0 + 10 * MIN, w.impl);
   assert.deepEqual(w.methods(), ["editMessageText", "sendMessage", "pinChatMessage"]);
-  assert.equal(state(kv).pinned.messageId, 102);
+  assert.equal(state(kv).estimate.messageId, 102);
 });
 
 test("a pin without rights keeps the message, says why, and pins it later without a second message", async () => {
@@ -486,15 +489,15 @@ test("a pin without rights keeps the message, says why, and pins it later withou
   const kv = fakeKV();
   const env = cronEnv(kv);
   await runCron(env, T0, w.impl);
-  assert.equal(state(kv).pinned.messageId, 100);
-  assert.equal(state(kv).pinned.unpinned, true);
+  assert.equal(state(kv).estimate.messageId, 100);
+  assert.equal(state(kv).estimate.unpinned, true);
   assert.match(logs.join("\n"), /estimate: pin failed \(telegram pinChatMessage: 400 Bad Request: not enough rights\)/);
   w.reset();
   await runCron(env, T0 + 5 * MIN, w.impl);
   assert.deepEqual(w.methods(), ["pinChatMessage"]);
   assert.equal(w.tg.calls[0].payload.message_id, 100);
   assert.equal(w.tg.calls[0].payload.disable_notification, true);
-  assert.equal(state(kv).pinned.unpinned, undefined);
+  assert.equal(state(kv).estimate.unpinned, undefined);
   w.reset();
   await runCron(env, T0 + 10 * MIN, w.impl);
   assert.deepEqual(w.methods(), []);

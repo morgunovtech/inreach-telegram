@@ -60,7 +60,7 @@ const ru = {
   btnBack: "✅ Вернулся",
   btnStatus: "📍 Статус",
   help: [
-    "Я пересылаю в группу сообщения с inReach, веду живую геопозицию, пока включён трек, и держу закреплённую оценку расходов.",
+    "Я пересылаю в группу сообщения с inReach, веду живую геопозицию, пока включён трек, а после похода убираю за собой. Оценка расходов закреплена здесь.",
     "",
     "Если трек включён, а сигнала нет несколько часов, я сам напишу группе. Закончил — останови трек на приборе.",
     "Для сложного выхода пришли план («🧭 План»): если связи не будет вовремя, я напишу группе. Вернулся — «✅ Вернулся».",
@@ -138,28 +138,18 @@ const ru = {
     `⚠️ <b>Не вижу карту Garmin</b> уже ${quiet}. Пока так, я не замечу ни старт трека, ни тишину, ни SOS. Сообщения с прибора приходят как обычно. Если это не пройдёт само, проверь карту MapShare: включена ли она и не менялся ли код доступа.`,
   ownerFeedBack: "✅ Снова вижу карту Garmin.",
 
-  // The pinned guide for the group.
-  guide: (phone) =>
-    [
-      "📌 <b>Как читать эту группу</b>",
-      "",
-      "Карта, на которую отвечает это сообщение, показывает последнее место прибора inReach. Она обновляется сама.",
-      "",
-      "<b>Это нормально, ничего делать не нужно</b>",
-      "• Точка стоит на месте ночью или на привале: на стоянке прибор шлёт её раз в несколько часов.",
-      "• Точка не обновляется час-другой: в ущелье или в лесу сигнал проходит не сразу.",
-      "",
-      "<b>Напишите и позвоните сами</b>",
-      "• Днём точка уже часа четыре стоит на одном месте, а о стоянке никто не предупреждал. Об этом бот не скажет: прибор на связи, а нужна ли помощь, он не знает.",
-      "",
-      "<b>Пришло сообщение с 🔴</b>",
-      `• Откройте его и сделайте, что в нём написано. Если нужно звонить <b>${phone}</b>, там есть готовый текст для спасателей.`,
-      "• Заранее договоритесь, кто из вас звонит.",
-      "",
-      "<b>Чего не делать</b>",
-      "• Не отключайте звук группы: тревога приходит один раз.",
-      "• Не пишите сюда то, что должно дойти до прибора: он эту группу не видит. Ответить можно по ссылке под сообщением с прибора.",
-    ].join("\n"),
+  // The guide on the live location's buttons; each opens the whole guide.
+  liveButtons: ["🟢 Точка обновляется сама", "😴 Ночью стоит — это нормально", "📞 Днём стоит 4 часа — позвоните"],
+  liveStopped: "⚪ Карта остановлена, точка последняя",
+  guideButton: "📖 Что делать и чего не делать",
+  guideUrl: "https://github.com/morgunovtech/inreach-telegram/blob/main/docs/guide.ru.md",
+
+  // The one post that stays in the group between trips.
+  restPlain: "🏠 <b>Сейчас похода нет.</b>\nТишина в этой группе — это нормально.",
+  restTrip: "🏔 <b>Поход идёт.</b>\nГде сейчас — на закреплённой карте.",
+  restNoMap: "🏔 <b>Поход идёт.</b>\nКарта появится с первой точкой трека.",
+  restBack: (name, when) => `✅ <b>${name} вернулся</b> — ${when}.\nСейчас похода нет, тишина в этой группе — это нормально.`,
+  restStopped: (when) => `🏠 <b>Сейчас похода нет.</b>\nТрек выключен ${when}. Возвращение не отмечено.`,
 
   // The track's silence alarm.
   trackSilence: (when) => `🔴 <b>Давно нет сигнала с inReach</b>, последний — ${when}`,
@@ -176,9 +166,13 @@ const ru = {
   trackOverdue: (when) => `Трек включён, но сигнала не было до ${when}. Группа об этом ещё не знает: сообщение пока не ушло.`,
   trackStatusTold: "Трек включён, но прибор давно молчит. Группа уже знает.",
   trackStatusBlind: "Трек включён, но карта Garmin мне не отвечает, и новых точек я не вижу. Группа уже знает.",
-  trackDisarmed: "Понял. По этому треку тревоги не будет, пока не придёт новая точка.",
+  backTold: "Группа знает, что ты вернулся.",
+  backClean: (min) => `Через ${min} минут уберу из группы всё, что относится к этому походу. Если нажал случайно, пришли новый план, и я ничего не удалю. Новая точка с прибора тоже это отменит.`,
+  backTrackOn: "⚠️ Трек на приборе ещё включён. Выключи его, иначе карта появится снова.",
+  backSos: "⚠️ SOS ещё не отменён с прибора, поэтому в группе я пока ничего не удаляю.",
   backNotSent: "⚠️ Группа не получила, что вы вернулись: Telegram не принял сообщение. Нажмите «✅ Вернулся» ещё раз через минуту.",
   trackClosedToOwner: "Тревога снята, группа знает.",
+  groupBackPlain: (name) => `✅ <b>${name} вернулся.</b>`,
   groupBackTrack: (name) => `✅ <b>${name} на связи.</b> Тревога по треку снята.`,
 
   // The pinned spending estimate.
@@ -220,7 +214,7 @@ const en = {
   btnBack: "✅ I'm back",
   btnStatus: "📍 Status",
   help: [
-    "I forward inReach messages to the group, keep a live location there while tracking is on, and keep a pinned spending estimate.",
+    "I forward inReach messages to the group, keep a live location there while tracking is on, and clean up after the trip. The spending estimate is pinned here.",
     "",
     "If tracking is on and no signal comes for several hours, I tell the group by myself. When you finish, stop tracking on the device.",
     "For a serious trip, send a plan (“🧭 Plan”): if contact does not come in time, I will tell the group. Back home: “✅ I'm back”.",
@@ -293,28 +287,16 @@ const en = {
     `⚠️ <b>I can't see the Garmin map</b>, for ${quiet} now. Until it is back I will notice neither a start of tracking, nor silence, nor an SOS. Messages from the device arrive as usual. If it does not pass by itself, check your MapShare page: is it on, and has the access code changed?`,
   ownerFeedBack: "✅ I can see the Garmin map again.",
 
-  // The pinned guide for the group.
-  guide: (phone) =>
-    [
-      "📌 <b>How to read this group</b>",
-      "",
-      "The map this message answers shows the last place of the inReach device. It updates by itself.",
-      "",
-      "<b>This is normal, do nothing</b>",
-      "• The point stands still at night or at a rest: a device that is not moving sends one every few hours.",
-      "• The point has not moved for an hour or two: in a gorge or a forest the signal takes time.",
-      "",
-      "<b>Write and call yourself</b>",
-      "• In the daytime the point has been in one place for about four hours and nobody spoke of a stop. The bot will not tell you: the device is in touch, and it cannot know whether help is needed.",
-      "",
-      "<b>A message with 🔴</b>",
-      `• Open it and do what it says. If you have to call <b>${phone}</b>, it has a text to read to the rescuers.`,
-      "• Agree in advance which of you calls.",
-      "",
-      "<b>What not to do</b>",
-      "• Do not mute the group: an alarm comes once.",
-      "• Do not write here what must reach the device: it does not see this group. Answer with the link under a message from the device.",
-    ].join("\n"),
+  liveButtons: ["🟢 The point updates by itself", "😴 Still at night: that is normal", "📞 Still for 4 h by day: call"],
+  liveStopped: "⚪ The map stopped: the last point",
+  guideButton: "📖 What to do and what not to",
+  guideUrl: "https://github.com/morgunovtech/inreach-telegram/blob/main/docs/guide.md",
+
+  restPlain: "🏠 <b>No trip now.</b>\nSilence in this group is normal.",
+  restTrip: "🏔 <b>A trip is on.</b>\nWhere now: see the pinned map.",
+  restNoMap: "🏔 <b>A trip is on.</b>\nThe map comes with the first track point.",
+  restBack: (name, when) => `✅ <b>${name} is back</b> — ${when}.\nNo trip now, silence in this group is normal.`,
+  restStopped: (when) => `🏠 <b>No trip now.</b>\nTracking was turned off ${when}. The return was not marked.`,
 
   trackSilence: (when) => `🔴 <b>No signal from the inReach for a long time</b>, the last one: ${when}`,
   trackSilenceWhy: (quiet) =>
@@ -330,9 +312,13 @@ const en = {
   trackOverdue: (when) => `Tracking is on, but no signal came by ${when}. The group does not know yet: the message has not been sent.`,
   trackStatusTold: "Tracking is on, but the device has been silent for a long time. The group already knows.",
   trackStatusBlind: "Tracking is on, but Garmin's map does not answer me, so I see no new points. The group already knows.",
-  trackDisarmed: "Got it. No alarm for this track until a new point comes.",
+  backTold: "The group knows you are back.",
+  backClean: (min) => `In ${min} minutes I will remove everything of this trip from the group. Pressed by mistake? Send a new plan and nothing is deleted. A new point from the device cancels it too.`,
+  backTrackOn: "⚠️ Tracking is still on in the device. Turn it off, or the map comes back.",
+  backSos: "⚠️ The SOS is not cancelled on the device yet, so I delete nothing in the group for now.",
   backNotSent: "⚠️ The group did not get the news that you are back: Telegram refused the message. Press «✅ I'm back» again in a minute.",
   trackClosedToOwner: "Alarm cleared; the group knows.",
+  groupBackPlain: (name) => `✅ <b>${name} is back.</b>`,
   groupBackTrack: (name) => `✅ <b>${name} is in touch.</b> The track alarm is cleared.`,
 
   estimateTitle: (month) => `${month} · inReach spending estimate`,
