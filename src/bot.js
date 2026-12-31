@@ -13,7 +13,7 @@
 // and plans are understood in either language.
 
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
-import { PLAN_START, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
+import { PLAN_START, formatDuration, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
 import { disarm, feedIsDown, trackStatus } from "./track.js";
 
@@ -139,7 +139,7 @@ async function handle(state, env, now, msg, fetchImpl) {
   if (!text || is(text, null, "/start", "/help")) return answer(t(lang, "help"));
   if (is(text, "btnPlan", "/plan")) return answer(esc(t(lang, "template")));
   if (is(text, "btnStatus", "/status")) {
-    const track = trackStatus(state, env, now) || (feedIsDown(state, now) ? t(lang, "ownerFeedDown") : "");
+    const track = trackStatus(state, env, now) || (feedIsDown(state, now) ? t(lang, "ownerFeedDown", formatDuration(now - state.feedDownSince, lang)) : "");
     return answer(formatStatus(state.plan, state.contact, now, tz, lang) + (track && `\n\n${track}`));
   }
   if (is(text, "btnBack", "/back")) {

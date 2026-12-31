@@ -134,8 +134,8 @@ const ru = {
   sosEndDo: "Это ещё не значит, что всё в порядке: свяжитесь и убедитесь. Если уже вызвали спасателей, сообщите им.",
 
   // The feed, for the owner.
-  ownerFeedDown:
-    "⚠️ <b>Не вижу карту Garmin</b> уже полчаса. Пока так, я не замечу ни старт трека, ни тишину, ни SOS. Сообщения с прибора приходят как обычно. Если это не пройдёт само, проверь карту MapShare: включена ли она и не менялся ли код доступа.",
+  ownerFeedDown: (quiet) =>
+    `⚠️ <b>Не вижу карту Garmin</b> уже ${quiet}. Пока так, я не замечу ни старт трека, ни тишину, ни SOS. Сообщения с прибора приходят как обычно. Если это не пройдёт само, проверь карту MapShare: включена ли она и не менялся ли код доступа.`,
   ownerFeedBack: "✅ Снова вижу карту Garmin.",
 
   // The pinned guide for the group.
@@ -289,8 +289,8 @@ const en = {
   sosEndDo: "It does not mean yet that all is well: get in touch and make sure. If you have called the rescuers, tell them.",
 
   // The feed, for the owner.
-  ownerFeedDown:
-    "⚠️ <b>I can't see the Garmin map</b>, for half an hour now. Until it is back I will notice neither a start of tracking, nor silence, nor an SOS. Messages from the device arrive as usual. If it does not pass by itself, check your MapShare page: is it on, and has the access code changed?",
+  ownerFeedDown: (quiet) =>
+    `⚠️ <b>I can't see the Garmin map</b>, for ${quiet} now. Until it is back I will notice neither a start of tracking, nor silence, nor an SOS. Messages from the device arrive as usual. If it does not pass by itself, check your MapShare page: is it on, and has the access code changed?`,
   ownerFeedBack: "✅ I can see the Garmin map again.",
 
   // The pinned guide for the group.

@@ -171,8 +171,8 @@ test("the feed is down with no track on: the owner is told once, quietly, and wh
   assert.match(w.owner()[0].text, /Не вижу карту Garmin/);
   assert.equal(w.owner()[0].disable_notification, true);
   w.says(buttons("ru").status);
-  await w.run(T0 + 36 * MIN);
-  assert.match(w.owner()[1].text, /Не вижу карту Garmin/);
+  await w.run(T0 + 39 * MIN);
+  assert.match(w.owner()[1].text, /Не вижу карту Garmin<\/b> уже 39 мин/);
   w.feed = [];
   await w.run(T0 + 40 * MIN);
   await w.run(T0 + 45 * MIN);
@@ -261,18 +261,23 @@ test("a trip's start pins one guide for the group, an answer to the live locatio
   // The guide is pinned after the map: it is the one on top.
   const pins = sent(w, "pinChatMessage").map((c) => c.payload.message_id);
   assert.ok(pins.indexOf(id) > pins.indexOf(w.state().live.messageId));
-  // A rest and a reopened map bring no second guide.
+  // After a rest the guide answers the reopened map, not the one that stopped.
   await w.run(T0 + 3 * HOUR + 5 * MIN);
   w.feed.push(point("2", T0 + 4 * HOUR));
   await w.run(T0 + 4 * HOUR + 5 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 1);
+  const again = w.telegram.calls.filter(isGuide);
+  assert.equal(again.length, 2);
+  assert.equal(again[1].payload.reply_parameters.message_id, w.state().live.messageId);
+  assert.equal(again[1].payload.disable_notification, true);
+  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === id));
+  const second = w.state().guide.messageId;
   // The next trip: a new guide, the old one is unpinned.
   w.feed.push(off("3", T0 + 5 * HOUR));
   await w.run(T0 + 5 * HOUR + 5 * MIN);
   w.feed.push(on("4", T0 + 30 * HOUR));
   await w.run(T0 + 30 * HOUR + 5 * MIN);
-  assert.equal(w.telegram.calls.filter(isGuide).length, 2);
-  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === id));
+  assert.equal(w.telegram.calls.filter(isGuide).length, 3);
+  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === second));
 });
 
 test("a guide Telegram refused is sent, or pinned, on the next run", async () => {
@@ -306,4 +311,63 @@ test("a live location opened before the guide existed gets one", async () => {
   const guides = w.telegram.calls.filter(isGuide);
   assert.equal(guides.length, 1);
   assert.equal(guides[0].payload.reply_parameters.message_id, 33);
+});
+
+test("a rest, a stop, then a start without a fix: the next trip rings and has its guide", async () => {
+  const w = setup();
+  w.feed = [on("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 3 * HOUR + 5 * MIN); // closed at a rest
+  w.feed.push(off("2", T0 + 4 * HOUR));
+  await w.run(T0 + 4 * HOUR + 5 * MIN);
+  w.feed.push(on("3", T0 + 20 * HOUR, { fix: "False" }));
+  await w.run(T0 + 20 * HOUR + 5 * MIN);
+  w.feed.push(point("4", T0 + 20 * HOUR + 10 * MIN));
+  await w.run(T0 + 20 * HOUR + 15 * MIN);
+  assert.deepEqual(sent(w, "sendLocation").map((c) => c.payload.disable_notification), [false, false]);
+  assert.equal(w.telegram.calls.filter(isGuide).length, 2);
+});
+
+test("the feed is down in a trip and the track's alarm is off: the owner is told", async () => {
+  const w = setup({ tracking: { on: true, time: T0 - HOUR }, env: { TRACK_SILENCE_HOURS: "0" } });
+  w.feed = 401;
+  await w.run(T0);
+  await w.run(T0 + 30 * MIN);
+  assert.equal(w.owner().length, 1);
+});
+
+test("a plan sent after the last point, every 9 hours: still one alarm for one silence", async () => {
+  const w = setup({ plan: plan({ every: 9 * HOUR, start: T0 + 10 * MIN }) });
+  w.feed = [point("1", T0)];
+  for (let m = 5; m <= 11 * 60; m++) await w.run(T0 + m * MIN);
+  assert.equal(w.group().filter((m) => m.text.startsWith("🔴")).length, 1);
+});
+
+test("a stop that comes after a later message closes the live location", async () => {
+  const w = setup();
+  w.feed = [on("1", T0), ev("3", T0 + 35 * MIN, "Msg to shared map received")];
+  await w.run(T0 + 40 * MIN);
+  assert.ok(w.state().live);
+  w.feed.splice(1, 0, off("2", T0 + 30 * MIN));
+  await w.run(T0 + 45 * MIN);
+  assert.equal(sent(w, "stopMessageLiveLocation").length, 1);
+  assert.equal(w.state().live, null);
+});
+
+test("an old guide Telegram did not unpin is unpinned on the next run", async () => {
+  const w = setup({ tracking: { on: true, time: T0 } });
+  const impl = w.impl;
+  let refuse = true;
+  w.impl = async (url, init) => {
+    if (refuse && url.endsWith("/unpinChatMessage")) return new Response('{"ok":false,"error_code":500}', { status: 500 });
+    return impl(url, init);
+  };
+  w.run = (at) => runCron(w.env, at, w.impl);
+  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), guide: { messageId: 77 } }));
+  w.feed = [on("1", T0)];
+  await w.run(T0 + 5 * MIN);
+  refuse = false;
+  await w.run(T0 + 10 * MIN);
+  assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === 77));
+  assert.equal(w.state().guide.old, undefined);
 });

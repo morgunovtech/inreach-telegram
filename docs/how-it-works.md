@@ -66,7 +66,7 @@ A point without a GPS fix is counted but not shown. A start without a fix opens 
 
 ### The guide for the group
 
-A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it last, so that it is the pin on top: what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. One per trip; the previous one is unpinned.
+A live location cannot carry a text, so at the start of a trip the bot sends a guide as an answer to it, silently, and pins it last, so that it is the pin on top: what the map shows, what is normal, when to write and call, what to do at a 🔴 message, what not to do. When a new live location replaces one that stopped, a new guide answers it, silently, and the previous guide is unpinned.
 
 **An injured person can look like a camp.** A device that lies still but works goes on sending its rare points, so no alarm comes. The bot cannot tell the two apart; the guide asks the group to call when the point has not moved for about four hours in the daytime and nobody spoke of a stop. A plan with a return time covers it too.
 
@@ -100,7 +100,7 @@ It needs no plan. While tracking is on and no signal of any kind (a track point,
 - If Garmin's feed itself has not answered, the bot says quietly that it cannot check, which is not an alarm.
 - A false alarm is possible: in a deep gorge, at a long rest when one of the rare points is lost, or when the device is switched off before «tracking turned off» has been sent. Stop tracking first and leave the device on under open sky for a few minutes.
 - With the send interval off no points come, so the alarm does not work then.
-- With no track on, a feed that has not answered for 30 minutes is told to the owner in the private chat, silently, once, and once more when it is back: until then the bot would miss the start of a track.
+- With no track on, or with `TRACK_SILENCE_HOURS` at `0`, a feed that has not answered for 30 minutes is told to the owner in the private chat, silently, once, and once more when it is back: until then the bot would miss the start of a track.
 
 ## The silence watch
 

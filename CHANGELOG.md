@@ -10,6 +10,7 @@ Found by replaying whole trips on a copy of the bot, and one by a real device.
 - The plan's alert no longer sticks when points sent before it arrive after it: the group hears that contact is back, and the next silence is told again.
 - With a plan of rare contact, one silence gives one alarm, not two a minute apart.
 - At a rest the live location stays open for 5 hours (`LIVE_STOP_AFTER_MIN` is now 300), and one that was closed at a rest reopens silently. It rang at every rare point, at night too.
+- A stop that comes late closes the live location also when a later message has been read already.
 - New: at the start of a trip the bot pins a short guide for the group, as an answer to the live location: what is normal, when to call, what to do at an alarm, what not to do.
 - The silence alarm names a long rest in camp among the harmless reasons.
 

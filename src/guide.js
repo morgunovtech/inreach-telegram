@@ -1,6 +1,6 @@
 // The group's guide: what the live location shows, what is normal, when to
-// call, what not to do. One message per trip, sent silently as an answer to the
-// live location (a location cannot carry a text) and pinned after it, so it is
+// call, what not to do. One message for each live location, sent silently as an
+// answer to it (a location cannot carry a text) and pinned after it, so it is
 // the pin on top and a tap on the quote opens the map.
 import { call, esc } from "./telegram.js";
 import { langOf, t } from "./i18n.js";
@@ -40,25 +40,28 @@ export async function postGuide(state, env, fetchImpl) {
     }
   }
   const g = state.guide;
-  if (!g?.unpinned) return;
-  try {
-    await call(env, "pinChatMessage", { chat_id: chat, message_id: g.messageId, disable_notification: true }, fetchImpl);
-  } catch (err) {
-    console.log(`guide: pin failed (${err.message})`);
-    // Deleted in the group: nothing left to pin.
-    if (/not found/i.test(err.description || "")) delete g.unpinned;
-    return;
+  if (g?.unpinned) {
+    try {
+      await call(env, "pinChatMessage", { chat_id: chat, message_id: g.messageId, disable_notification: true }, fetchImpl);
+      console.log("guide: pinned");
+    } catch (err) {
+      console.log(`guide: pin failed (${err.message})`);
+      // Deleted in the group: nothing left to pin.
+      if (!/not found/i.test(err.description || "")) return;
+    }
+    delete g.unpinned;
   }
-  delete g.unpinned;
+  // Each run tries again until the guides before it are gone from the pins.
   const left = [];
-  for (const id of g.old || []) {
+  for (const id of g?.old || []) {
     try {
       await call(env, "unpinChatMessage", { chat_id: chat, message_id: id }, fetchImpl);
     } catch (err) {
+      console.log(`guide: unpin failed (${err.message})`);
+      // A 400: already unpinned or deleted.
       if (err.status !== 400) left.push(id);
     }
   }
   if (left.length) g.old = left;
-  else delete g.old;
-  console.log("guide: pinned");
+  else if (g) delete g.old;
 }

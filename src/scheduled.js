@@ -12,10 +12,10 @@ import { byId, checkinTexts, fetchFeed, isToggle, kindOf, trackingState } from "
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { postGuide } from "./guide.js";
 import { langOf, t } from "./i18n.js";
-import { watchPlan } from "./plan.js";
+import { formatDuration, watchPlan } from "./plan.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
-import { feedIsDown, noteTracking, watchTrack } from "./track.js";
+import { feedIsDown, noteTracking, stoppedOnDevice, trackLimit, watchTrack } from "./track.js";
 
 export const STATE_KEY = "state";
 // Written by the mail handler: the month's messages and check-ins, counted
@@ -200,22 +200,23 @@ async function postAll(state, key, watch, env, fetchImpl) {
   return true;
 }
 
-// With the track on, the group hears that the bot cannot check (track.js). With
-// no track on — the feed died before the start, the access code changed — the
+// With the track on and its alarm set, the group hears that the bot cannot check
+// (track.js). Otherwise nobody would: with no track on — the feed died before the start, the access code changed — the
 // bot cannot see a start either: the owner has to know before setting off.
 async function tellFeedDown(state, env, now, fetchImpl) {
   const owner = ownerId(env, state);
   if (!owner) return;
   const lang = langOf(env, state);
   const down = feedIsDown(state, now);
-  if (down === Boolean(state.feedTold) || (down && state.tracking?.on)) return;
+  if (down === Boolean(state.feedTold) || (down && state.tracking?.on && trackLimit(env, state.plan))) return;
   // An outage goes on: the first failed reading of a new one is not «back».
   if (!down && state.feedDownSince) return;
+  const text = down ? t(lang, "ownerFeedDown", formatDuration(now - state.feedDownSince, lang)) : t(lang, "ownerFeedBack");
   try {
     await call(
       env,
       "sendMessage",
-      { chat_id: Number(owner), text: t(lang, down ? "ownerFeedDown" : "ownerFeedBack"), parse_mode: "HTML", disable_notification: true },
+      { chat_id: Number(owner), text, parse_mode: "HTML", disable_notification: true },
       fetchImpl,
     );
     state.feedTold = down || undefined;
@@ -243,8 +244,12 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   const newest = fresh.filter((e) => e.fix && e.lat !== null && e.lon !== null).at(-1);
   const last = fresh.at(-1);
   // Tracking is off when the newest event that says anything about tracking
-  // says so; a text sent after it does not count.
-  const off = fresh.map((e) => trackingState(e.event)).filter(Boolean).at(-1) === "off";
+  // says so; a text sent after it does not count. A stop that came late may be
+  // older than an event already seen: noteTracking has it.
+  const off =
+    fresh.map((e) => trackingState(e.event)).filter(Boolean).at(-1) === "off" || stoppedOnDevice(state);
+  // Stop or Start pressed: the rest is over, also with no fix to show.
+  if (off || fresh.some((e) => isToggle(e.event))) state.rested = undefined;
   await flushStops(state, env, fetchImpl);
   let done = true;
 
@@ -277,8 +282,7 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     // A replacement whose send failed is retried silently, while that trip lasts.
     const retry = now - (state.restartSince || 0) < stopAfter(env);
     // So is one that was closed at a rest: the trip goes on.
-    const started = fresh.some((e) => isToggle(e.event) && trackingState(e.event) === "on");
-    const silent = retry || Boolean(state.rested && !started);
+    const silent = retry || Boolean(state.rested);
     if (tracking || (retry && state.tracking?.on)) {
       done = (await startLive(state, newest, env, fetchImpl, silent)) && done;
     }
@@ -323,7 +327,8 @@ async function startLive(state, point, env, fetchImpl, silent) {
     state.pinNext = sent.message_id;
     state.restartSince = null;
     state.rested = undefined;
-    if (!silent) state.guideFor = sent.message_id;
+    // Also after a silent restart: the guide must answer the map that moves.
+    state.guideFor = sent.message_id;
     console.log(silent ? "live: restarted" : "live: started");
     return true;
   } catch (err) {
