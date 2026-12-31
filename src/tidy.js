@@ -115,11 +115,9 @@ function findOldBack(state, now) {
   const s = state.tracking;
   if (hasMap(state) && !state.plan && !s.on && !s.id && !s.gaveUp && !state.tidy.back) {
     if (now - s.time < LAST_CALL) state.tidy.back = { time: s.time };
-    else {
-      s.id = "0";
-      state.tidy.settled = s.time;
-    }
+    else s.id = "0";
   }
+  if (!s.on && !state.plan && now - s.time >= LAST_CALL) state.tidy.settled = s.time;
   delete state.tidy.old;
 }
 

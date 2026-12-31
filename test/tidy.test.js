@@ -456,8 +456,8 @@ test("an SOS after the clean-up: the post keeps the last place, and sends nobody
 });
 
 test("updated long after a trip with an SOS nobody cancelled: it is history, the group is cleaned", async () => {
-  for (const down of [false, true]) {
-    const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
+  for (const [down, id] of [[false], [true], [false, "9"], [true, "9"]]) {
+    const w = world({ tracking: { on: false, time: T0 - 72 * HOUR, id } });
     const at = T0 - 80 * HOUR;
     patch(w, {
       ...oldMap,
