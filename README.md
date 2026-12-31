@@ -100,7 +100,7 @@ On an ordinary trip there is only *Start Tracking* when you leave and *Stop Trac
 
 4. Send the plan to the bot («🧭 Plan»).
 5. Send a test from the device: a check-in to the group's contact. It should appear in the group within a few minutes, and «📍 Status» should show the new contact time.
-6. Turn tracking on when you set off; the live location appears in the group within minutes of the start reaching Garmin. *Share With* is not needed for the group: the live location is already there, and the estimate counts an invitation as a paid message. The start-of-trip check-in is free.
+6. Turn tracking on when you set off; the live location appears in the group within minutes of the start reaching Garmin (start under open sky: without a GPS fix it waits for the first track point). *Share With* is not needed for the group: the live location is already there, and the estimate counts an invitation as a paid message. The start-of-trip check-in is free.
 7. Back home: «✅ I'm back».
 
 ## Tech stack
@@ -169,7 +169,7 @@ The picture above and the social preview are drawn from `docs/shots/*.html` with
 
 ## Deploy
 
-By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves the deploy. The end-to-end check is a real message from the device: it shows up in the group a minute or two after the device says *Sent*. `npx wrangler tail inreach-telegram` shows `delivered …` or `refused: …` as it happens, and the cron's lines (the feed every 5 minutes, the bot's chat every minute). With tracking on, the live location appears in the group within 5 minutes of the start reaching the feed.
+By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves the deploy. The end-to-end check is a real message from the device: it shows up in the group a minute or two after the device says *Sent*. `npx wrangler tail inreach-telegram` shows `delivered …` or `refused: …` as it happens, and the cron's lines (the feed every 5 minutes, the bot's chat every minute). With tracking on, the live location appears in the group within 5 minutes of the start reaching the feed, if it has a GPS fix.
 
 ## What it creates outside the repo
 

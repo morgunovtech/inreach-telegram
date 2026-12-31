@@ -60,7 +60,7 @@ A device that is not moving sends points more rarely: owners report one in 4 hou
 
 It stops when tracking is turned off on the device, or when no point came for `LIVE_STOP_AFTER_MIN` minutes (180: a 2-hour send interval plus an hour's margin; keep it above the interval you use). If Telegram refuses to move it, the bot stops it and starts a new one, silently.
 
-A point without a GPS fix is counted but not shown. A message alone does not open a live location: it has its own pin from the mail.
+A point without a GPS fix is counted but not shown. A start without a fix opens nothing: the first track point with a fix does. A message alone does not open a live location: it has its own pin from the mail.
 
 ## The spending estimate
 
