@@ -11,6 +11,7 @@
 //   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
+//   old  — saved before 1.6.0, the feed not read since
 //   rest — what it says after a trip: a copy of `back`, or { stop }
 // The device's messages are posted by the mail handler, which must not write
 // `state`: each has a KV key «sent:<id>» that expires by itself.
@@ -78,6 +79,7 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
   state.tidy ??= {};
   const s = state.tidy;
   if (state.pinned) takeOldPost(state, now);
+  if (s.old && feedDue && !state.feedDownSince) findOldBack(state);
   if (feedDue) await moveOver(state, env, fetchImpl);
   // The trip goes on: a point newer than «I'm back», or a new plan.
   if (s.back && (state.tracking?.on || state.plan)) delete s.back;
@@ -85,7 +87,7 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
   if (state.live || (inTrip(state) && !s.rest?.stop)) delete s.rest;
   dropOld(state, now);
   if (isOver(state, now)) await clean(state, env, now, fetchImpl);
-  else if (feedDue) await keepPost(state, env, fetchImpl);
+  else if (feedDue && !s.old) await keepPost(state, env, now, fetchImpl);
   await flushDeletes(state, env, fetchImpl);
 }
 
@@ -94,11 +96,16 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
 function takeOldPost(state, now) {
   state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
   delete state.pinned;
-  // All it kept of «I'm back» is that tracking is off, but not by a stop. One
-  // as old as this run was made by it: that version did not watch the track.
+  // As old as this run, `tracking` was made by it: that version had none.
+  if (state.tracking.time < now) state.tidy.old = true;
+}
+
+// All a version before 1.6.0 kept of «I'm back» is that tracking is off, but not
+// by a stop on the device. The feed tells: a stop has its id from there.
+function findOldBack(state) {
   const s = state.tracking;
-  const off = s && !s.on && !s.id && !s.gaveUp && s.time < now;
-  if (off && hasMap(state) && !state.plan) state.tidy.back ??= { time: s.time };
+  if (hasMap(state) && !state.plan && !s.on && !s.id && !s.gaveUp) state.tidy.back ??= { time: s.time };
+  delete state.tidy.old;
 }
 
 // … and the guide was a message of its own.
@@ -191,12 +198,18 @@ async function clean(state, env, now, fetchImpl) {
   // The post first: after a stop without «I'm back» it holds the last place,
   // and nothing goes before the group has that.
   s.rest = s.back ? { ...s.back } : { stop: state.tracking.time };
-  if (!(await writePost(state, env, fetchImpl))) {
+  if (!(await writePost(state, env, now, fetchImpl))) {
     delete s.rest;
     return;
   }
   const maps = [state.live?.messageId, state.pinNext, ...(state.livePins || []), ...(state.stopping || [])];
-  if (!(await unpinAll(env, new Set(maps.filter(Boolean)), fetchImpl))) return;
+  const last = state.live?.messageId || state.pinNext;
+  for (const id of new Set(maps.filter(Boolean))) {
+    const done = await unpinAll(env, [id], fetchImpl);
+    // Should the trip go on after a clean-up cut short, its map is pinned anew.
+    if (done || id === last) state.livePins = state.livePins?.filter((p) => p !== id);
+    if (!done) return;
+  }
   if (state.live) state.stopping = [...(state.stopping || []), state.live.messageId];
   const all = [...(s.sent || []), ...mails];
   queueDelete(state, [...maps, ...all.filter((m) => m.time < end).map((m) => m.id)]);
@@ -227,13 +240,14 @@ async function mailMessages(kv) {
   return sent;
 }
 
-function postText(state, env) {
+function postText(state, env, now) {
   const lang = langOf(env, state);
   const tz = env.TIME_ZONE || "UTC";
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
-  const { rest, closedAt } = state.tidy;
+  const { rest, closedAt, back } = state.tidy;
   // Above all: never «all is well» over an SOS nobody cancelled.
-  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0))) return t(lang, "restSos");
+  const settled = back ? Math.min(now - 24 * HOUR, back.time) : 0;
+  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0, settled))) return t(lang, "restSos");
   if (rest?.time) return rest.name ? t(lang, "restBack", esc(rest.name), time(rest.time)) : t(lang, "restPlain");
   if (rest?.stop) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
@@ -244,14 +258,14 @@ function postText(state, env) {
   return t(lang, "restPlain");
 }
 
-async function keepPost(state, env, fetchImpl) {
-  if (await writePost(state, env, fetchImpl)) await pinPost(state, env, fetchImpl);
+async function keepPost(state, env, now, fetchImpl) {
+  if (await writePost(state, env, now, fetchImpl)) await pinPost(state, env, fetchImpl);
 }
 
 // True: the group has the post as it should read, or needs none now.
-async function writePost(state, env, fetchImpl) {
+async function writePost(state, env, now, fetchImpl) {
   const s = state.tidy;
-  const text = postText(state, env);
+  const text = postText(state, env, now);
   if (s.post?.text === text) return true;
   const body = {
     chat_id: env.TELEGRAM_CHAT_ID,

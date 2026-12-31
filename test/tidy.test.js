@@ -313,6 +313,62 @@ test("an unpin Telegram did not take is tried again before the map is forgotten"
   assert.equal(rest(w), t("ru", "restPlain"));
 });
 
+test("updated after a stop on the device that an older version kept as «off» only: not taken for «I'm back»", async () => {
+  // The first run may come between two reads of the feed, or find it down.
+  for (const down of [false, true]) {
+    const w = world(backIn150);
+    patch(w, { ...oldMap, month: "2026-12" });
+    w.feed = down ? 503 : [off("9", T0 - HOUR)];
+    await w.run(T0 + MIN);
+    if (down) await w.run(T0 + 5 * MIN);
+    w.feed = [off("9", T0 - HOUR)];
+    await w.run(T0 + 10 * MIN);
+    await w.run(T0 + 30 * MIN);
+    assert.ok(!deleted(w).includes(33));
+    await w.run(T0 + 12 * HOUR);
+    assert.ok(deleted(w).includes(33));
+    assert.match(rest(w), /Возвращение не отмечено/);
+  }
+});
+
+test("updated while the feed is down: an SOS from before «I'm back» is not shown as a new one", async () => {
+  const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
+  const at = T0 - 80 * HOUR;
+  patch(w, { ...oldMap, sos: { from: at, declared: at, since: at, told: "sos" } });
+  w.feed = 503;
+  await w.run(T0);
+  await w.run(T0 + HOUR);
+  w.feed = [];
+  await w.run(T0 + 2 * HOUR);
+  const texts = w.telegram.calls.map((c) => c.payload.text || "");
+  assert.ok(!texts.includes(t("ru", "restSos")));
+  assert.equal(rest(w), t("ru", "restPlain"));
+});
+
+test("a clean-up cut short by Telegram, and the trip goes on: the map is pinned again", async () => {
+  const tg = {};
+  const w = world({ tg });
+  const id = await trip(w);
+  patch(w, { livePins: [33, id] });
+  w.says("✅ Вернулся");
+  await w.run(T0 + MIN);
+  const real = w.telegram.impl;
+  let cut = true;
+  w.wrap = (url, init) =>
+    cut && url.endsWith("/unpinChatMessage") && JSON.parse(init.body).message_id === 33
+      ? Promise.resolve(new Response('{"ok":false,"description":"Bad Gateway"}', { status: 502 }))
+      : real(url, init);
+  await w.run(T0 + 11 * MIN);
+  assert.ok(sent(w, "unpinChatMessage").some((p) => p.message_id === id));
+  assert.ok(!deleted(w).includes(id));
+  cut = false;
+  w.feed.push(point("2", T0 + 14 * MIN));
+  await w.run(T0 + 15 * MIN);
+  const pins = w.telegram.calls.filter((c) => /pinChatMessage/i.test(c.method) && c.payload.message_id === id);
+  assert.equal(pins.at(-1).method, "pinChatMessage");
+  assert.deepEqual(w.state().livePins, [id]);
+});
+
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {
   const w = world();
   await trip(w);
