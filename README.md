@@ -184,6 +184,7 @@ By hand: `npm run deploy` from `main`. The output's *Current Version ID* proves 
 | Garmin contact with the Worker's address, recipient of the presets and the three check-ins | explore.garmin.com | delete the contact, sync the device |
 | MapShare on, with an access code (it replaced LiveTrack) | explore.garmin.com → Social | turn MapShare off, or *Switch to LiveTrack* |
 | Pinned estimate, live locations, plans and alerts in the group; the owner's private chat with the bot | Telegram | unpin and delete the messages |
+| SonarQube Cloud: the project `morgunovtech_inreach-telegram` (automatic analysis, no token here) and its GitHub App on this repository | sonarcloud.io; GitHub → Settings → Applications | delete the project on sonarcloud.io, remove the repository from the app's installation |
 
 ## How to delete the project completely
 

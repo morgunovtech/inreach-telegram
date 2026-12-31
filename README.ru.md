@@ -184,6 +184,7 @@ CI гоняет те же команды на каждом PR и ещё пров
 | Контакт Garmin с адресом Worker — получатель заготовок и трёх check-in | explore.garmin.com | удалить контакт, синхронизировать устройство |
 | Включённый MapShare с кодом доступа (вместо LiveTrack) | explore.garmin.com → Social | выключить MapShare или *Switch to LiveTrack* |
 | Закреплённая оценка, живые геопозиции, планы и сигналы в группе; личка владельца с ботом | Telegram | открепить и удалить сообщения |
+| SonarQube Cloud: проект `morgunovtech_inreach-telegram` (автоматический анализ, токена здесь нет) и его приложение GitHub на этом репозитории | sonarcloud.io; GitHub → Settings → Applications | удалить проект на sonarcloud.io, убрать репозиторий из установки приложения |
 
 ## Как удалить проект целиком
 
