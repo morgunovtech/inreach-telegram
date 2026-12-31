@@ -490,6 +490,29 @@ test("a new SOS after one that had ended: its message not sent, the post sends n
   assert.doesNotMatch(post, /в сообщении бота/);
 });
 
+test("a trip that starts right after the clean-up keeps its device messages", async (context) => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * MIN);
+  await w.run(T0 + 15 * MIN);
+  await deviceMessage(w, context, T0 + 17 * MIN);
+  const { ids } = JSON.parse([...w.kv.store].find(([k]) => k.startsWith("sent:"))[1]);
+  for (let h = 0; h <= 47; h += 1) {
+    w.feed.push(point(String(h + 2), T0 + 18 * MIN + h * HOUR));
+    await w.run(T0 + 20 * MIN + h * HOUR);
+  }
+  for (const id of ids) assert.ok(!deleted(w).includes(id));
+});
+
+test("updated after a week of silence with an SOS open: the post still says SOS", async () => {
+  const w = world({ tracking: { on: false, time: T0 - 200 * HOUR, gaveUp: true } });
+  const at = T0 - 201 * HOUR;
+  patch(w, { ...oldMap, contact: { time: T0 - 200 * HOUR }, sos: { from: at, declared: at, since: at, told: "sos" } });
+  await w.run(T0);
+  assert.match(sent(w, "editMessageText").filter((p) => p.message_id === 7).at(-1).text, /SOS с inReach/);
+});
+
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {
   const w = world();
   await trip(w);

@@ -117,7 +117,7 @@ function findOldBack(state, now) {
     if (now - s.time < LAST_CALL) state.tidy.back = { time: s.time };
     else s.id = "0";
   }
-  if (!s.on && !state.plan && now - s.time >= LAST_CALL) state.tidy.settled = s.time;
+  if (!s.on && !s.gaveUp && !state.plan && now - s.time >= LAST_CALL) state.tidy.settled = s.time;
   delete state.tidy.old;
 }
 
@@ -266,7 +266,8 @@ async function lookAgain(state, env, now) {
   const s = state.tidy;
   if (!s.mails || now - s.cleanedAt < 3 * MINUTE) return;
   try {
-    const late = (await mailMessages(env.STATE)).filter((m) => !s.mails.includes(m.id));
+    // Later ones may belong to a new trip.
+    const late = (await mailMessages(env.STATE)).filter((m) => !s.mails.includes(m.id) && m.time < s.cleanedAt + MINUTE);
     if (late.length) s.sent = [...(s.sent || []), ...late.map((m) => ({ ...m, kind: "note" }))];
     delete s.mails;
   } catch (err) {
