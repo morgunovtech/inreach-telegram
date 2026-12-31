@@ -245,9 +245,9 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   const last = fresh.at(-1);
   // Tracking is off when the newest event that says anything about tracking
   // says so; a text sent after it does not count. A stop that came late may be
-  // older than an event already seen: noteTracking has it.
+  // older than an event already seen: all events count here, not the fresh ones.
   const off =
-    fresh.map((e) => trackingState(e.event)).filter(Boolean).at(-1) === "off" || stoppedOnDevice(state);
+    (events || []).map((e) => trackingState(e.event)).filter(Boolean).at(-1) === "off" || stoppedOnDevice(state);
   // Stop or Start pressed: the rest is over, also with no fix to show.
   if (off || fresh.some((e) => isToggle(e.event))) state.rested = undefined;
   await flushStops(state, env, fetchImpl);

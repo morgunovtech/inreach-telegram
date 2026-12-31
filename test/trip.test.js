@@ -371,3 +371,25 @@ test("an old guide Telegram did not unpin is unpinned on the next run", async ()
   assert.ok(sent(w, "unpinChatMessage").some((c) => c.payload.message_id === 77));
   assert.equal(w.state().guide.old, undefined);
 });
+
+test("after the track's alarm and a new plan, an old late point is no «signal is back»", async () => {
+  const w = setup();
+  w.feed = [point("1", T0)];
+  for (const m of [5, 5 * 60 + 5]) await w.run(T0 + m * MIN);
+  assert.equal(w.group().length, 1); // the alarm
+  w.kv.store.set(STATE_KEY, JSON.stringify({ ...w.state(), plan: plan({ start: T0 + 5.5 * HOUR }) }));
+  w.feed.push(point("2", T0 + 20 * MIN));
+  await w.run(T0 + 5 * HOUR + 40 * MIN);
+  assert.equal(w.group().length, 1);
+});
+
+test("a stop that comes after «I'm back» closes the live location too", async () => {
+  const w = setup();
+  w.feed = [on("1", T0), ev("3", T0 + 35 * MIN, "Msg to shared map received")];
+  await w.run(T0 + 40 * MIN);
+  w.says(buttons("ru").back);
+  await w.run(T0 + 41 * MIN);
+  w.feed.splice(1, 0, off("2", T0 + 30 * MIN));
+  await w.run(T0 + 45 * MIN);
+  assert.equal(w.state().live, null);
+});

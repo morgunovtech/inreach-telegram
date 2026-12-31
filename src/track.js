@@ -90,7 +90,7 @@ export function watchTrack(state, env, now, planBack = false) {
   const overdue = now - waitingSince(state) >= limit;
 
   const signal = heard > s.quietSince;
-  if (s.alerted && (signal ? !overdue || !s.on : !s.on && !s.gaveUp)) {
+  if (s.alerted && (signal ? quiet < limit || !s.on : !s.on && !s.gaveUp)) {
     const blind = s.alerted === "blind";
     let text = t(lang, "trackBack", time(heard), formatDuration(heard - s.quietSince, lang));
     // «Tracking turned off» that came late and is older than the last signal.
