@@ -94,7 +94,7 @@ Set up once on [explore.garmin.com](https://explore.garmin.com), then sync the d
 
 1. **Check-ins to the group.** *Messages* → the three check-in messages (start of trip, «I'm checking in», end of trip) → recipients: the contact with the Worker's address. Check-ins are free on the author's plan; quick texts and typed messages are paid. Garmin does not let you edit a check-in's text; `CHECKIN_TEXTS` in `wrangler.toml` must hold the same three texts as your account.
 2. **Emergency contacts.** *Account* → emergency contacts: real people with a phone number, who know your route. SOS goes to them through Garmin's response center, not through this bot.
-3. **Cheap tracking.** On the device set the tracking *send interval* to 2 hours and *Activity Recording* to High Detail, once, for every trip: the detailed track stays on the device for free, and each sent point costs $0.10. At 2 hours a 12-hour day is about 6 points ($0.60). `LIVE_STOP_AFTER_MIN` (180) must stay above the send interval, and `TRACK_SILENCE_HOURS` (5) above two of them.
+3. **Cheap tracking.** On the device set the tracking *send interval* to 2 hours and *Activity Recording* to High Detail, once, for every trip: the detailed track stays on the device for free, and each sent point costs $0.10. At 2 hours a 12-hour day is about 6 points ($0.60). `LIVE_STOP_AFTER_MIN` (300) must stay above the send interval, and `TRACK_SILENCE_HOURS` (5) above two of them.
 
 On an ordinary trip there is only *Start Tracking* when you leave and *Stop Tracking* when you are back: the group sees the live location, and the alarm watches by itself. Before a serious one:
 
