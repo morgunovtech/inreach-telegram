@@ -3,6 +3,7 @@
 ## 1.4.1 — 2026-12-31
 
 - The live location opens as soon as the device reports that tracking is on, with the position of that event. Before, it waited for the first track point, and a device that is not moving may send none for hours: the group saw nothing although tracking was on.
+- Development only: `ws` inside wrangler is raised to 8.23.4 (four denial-of-service advisories). The Worker does not contain it.
 - Docs: contacts and check-in recipients are synced with the Garmin Explore app; Garmin Express over USB was named without a check. The check of the owner's name has been seen in production.
 
 ## 1.4.0 — 2026-12-28
