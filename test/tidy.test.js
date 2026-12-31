@@ -273,6 +273,46 @@ test("updated after «I'm back» with an SOS open or the feed down: the old map 
   }
 });
 
+test("updated, and «I'm back» said at once: the post keeps the name", async () => {
+  const w = world({ tracking: { on: true, time: T0 - HOUR } });
+  patch(w, oldMap);
+  w.says("✅ Вернулся");
+  await w.run(T0);
+  await w.run(T0 + 10 * MIN);
+  assert.match(rest(w), /Сэм вернулся/);
+});
+
+test("updated after a trip with an SOS nobody cancelled: the post never shows it as a new one", async () => {
+  const w = world({ tracking: { on: false, time: T0 - 72 * HOUR } });
+  const at = T0 - 80 * HOUR;
+  patch(w, { ...oldMap, sos: { from: at, declared: at, since: at, told: "sos" } });
+  await w.run(T0);
+  assert.equal(rest(w), t("ru", "restPlain"));
+  const texts = w.telegram.calls.map((c) => c.payload.text || "");
+  assert.ok(!texts.includes(t("ru", "restSos")));
+});
+
+test("updated from a version without the track's watch: a trip that goes on is left alone", async () => {
+  const w = world();
+  patch(w, { ...oldMap, tracking: undefined, live: { messageId: 33, time: T0 - HOUR } });
+  for (const m of [0, 5, 15, 30]) await w.run(T0 + m * MIN);
+  assert.ok(!deleted(w).includes(33));
+  assert.equal(rest(w), t("ru", "restTrip"));
+});
+
+test("an unpin Telegram did not take is tried again before the map is forgotten", async () => {
+  const tg = { unpinChatMessage: { status: 502, body: { ok: false, description: "Bad Gateway" } } };
+  const w = world({ ...backIn150, tg });
+  patch(w, oldMap);
+  await w.run(T0);
+  assert.ok(!deleted(w).includes(33));
+  delete tg.unpinChatMessage;
+  await w.run(T0 + MIN);
+  assert.equal(sent(w, "unpinChatMessage").filter((p) => p.message_id === 33).length, 2);
+  assert.ok(deleted(w).includes(33));
+  assert.equal(rest(w), t("ru", "restPlain"));
+});
+
 test("an SOS after «I'm back» holds everything until it is cancelled or «I'm back» is said again", async () => {
   const w = world();
   await trip(w);

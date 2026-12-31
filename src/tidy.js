@@ -11,7 +11,7 @@
 //   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
 //   del  — ids to delete, until Telegram took them
 //   post — the post that stays: { id, text, pinned }
-//   rest — what it says after a trip: { name, time }, { stop }, or {}: no trip
+//   rest — what it says after a trip: a copy of `back`, or { stop }
 // The device's messages are posted by the mail handler, which must not write
 // `state`: each has a KV key «sent:<id>» that expires by itself.
 
@@ -77,6 +77,7 @@ export function hasTrip(state) {
 export async function tidyUp(state, env, now, feedDue, fetchImpl) {
   state.tidy ??= {};
   const s = state.tidy;
+  if (state.pinned) takeOldPost(state, now);
   if (feedDue) await moveOver(state, env, fetchImpl);
   // The trip goes on: a point newer than «I'm back», or a new plan.
   if (s.back && (state.tracking?.on || state.plan)) delete s.back;
@@ -88,17 +89,20 @@ export async function tidyUp(state, env, now, feedDue, fetchImpl) {
   await flushDeletes(state, env, fetchImpl);
 }
 
-// A state saved before 1.6.0: the guide was a message of its own, and the
-// estimate was pinned in the group. Its message becomes the post that stays:
-// an edit has no time limit, a deletion does.
+// A state saved before 1.6.0: the estimate was pinned in the group. Its message
+// becomes the post that stays: an edit has no time limit, a deletion does.
+function takeOldPost(state, now) {
+  state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
+  delete state.pinned;
+  // All it kept of «I'm back» is that tracking is off, but not by a stop. One
+  // as old as this run was made by it: that version did not watch the track.
+  const s = state.tracking;
+  const off = s && !s.on && !s.id && !s.gaveUp && s.time < now;
+  if (off && hasMap(state) && !state.plan) state.tidy.back ??= { time: s.time };
+}
+
+// … and the guide was a message of its own.
 async function moveOver(state, env, fetchImpl) {
-  if (state.pinned) {
-    state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
-    delete state.pinned;
-    // All it kept of «I'm back» is that tracking is off, but not by a stop.
-    const s = state.tracking;
-    if (hasMap(state) && !state.plan && s && !s.on && !s.id && !s.gaveUp) state.tidy.back = { time: s.time };
-  }
   const lang = langOf(env, state);
   if (state.live && state.live.face !== lang) {
     try {
@@ -186,17 +190,13 @@ async function clean(state, env, now, fetchImpl) {
   }
   // The post first: after a stop without «I'm back» it holds the last place,
   // and nothing goes before the group has that.
-  s.rest = { stop: state.tracking?.time };
-  if (s.back) s.rest = s.back.name ? { ...s.back } : {};
+  s.rest = s.back ? { ...s.back } : { stop: state.tracking.time };
   if (!(await writePost(state, env, fetchImpl))) {
     delete s.rest;
     return;
   }
   const maps = [state.live?.messageId, state.pinNext, ...(state.livePins || []), ...(state.stopping || [])];
-  for (const id of new Set(maps.filter(Boolean))) {
-    // Too old to delete, it is at least not pinned.
-    await tryCall(env, "unpinChatMessage", { message_id: id }, "tidy: unpin", fetchImpl);
-  }
+  if (!(await unpinAll(env, new Set(maps.filter(Boolean)), fetchImpl))) return;
   if (state.live) state.stopping = [...(state.stopping || []), state.live.messageId];
   const all = [...(s.sent || []), ...mails];
   queueDelete(state, [...maps, ...all.filter((m) => m.time < end).map((m) => m.id)]);
@@ -234,13 +234,13 @@ function postText(state, env) {
   const { rest, closedAt } = state.tidy;
   // Above all: never «all is well» over an SOS nobody cancelled.
   if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0))) return t(lang, "restSos");
-  if (rest?.time) return t(lang, "restBack", esc(rest.name), time(rest.time));
+  if (rest?.time) return rest.name ? t(lang, "restBack", esc(rest.name), time(rest.time)) : t(lang, "restPlain");
   if (rest?.stop) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
     return `${head}\n${lastPlace(state.contact, tz, lang)}`;
   }
-  if (!rest && hasMap(state)) return t(lang, "restTrip");
-  if (!rest && inTrip(state)) return t(lang, "restNoMap");
+  if (hasMap(state)) return t(lang, "restTrip");
+  if (inTrip(state)) return t(lang, "restNoMap");
   return t(lang, "restPlain");
 }
 
