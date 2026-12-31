@@ -82,6 +82,31 @@ test("buttons Telegram does not take must not cost the group its map", async () 
   assert.ok(w.state().live);
 });
 
+test("Telegram takes no buttons at all: the one map still moves, and still stops", async () => {
+  const w = world();
+  const real = w.telegram.impl;
+  const plain = [];
+  w.wrap = (url, init) => {
+    const method = url.split("/").pop();
+    if (JSON.parse(init.body).reply_markup?.inline_keyboard) {
+      return Promise.resolve(new Response('{"ok":false,"description":"Bad Request: BUTTON_URL_INVALID"}', { status: 400 }));
+    }
+    plain.push(method);
+    return real(url, init);
+  };
+  await stopped(w);
+  assert.equal(plain.filter((m) => m === "sendLocation").length, 1);
+  assert.equal(plain.filter((m) => m === "stopMessageLiveLocation").length, 1);
+  assert.equal(w.state().stopping, undefined);
+  const x = world();
+  x.wrap = w.wrap;
+  plain.length = 0;
+  await trip(x);
+  x.feed.push(point("2", T0 + 5 * MIN, { lat: "41.6" }));
+  await x.run(T0 + 5 * MIN);
+  assert.deepEqual(plain.filter((m) => /Location/.test(m)), ["sendLocation", "editMessageLiveLocation"]);
+});
+
 test("the update in the middle of a trip: the old guide goes, the buttons come, the estimate moves to the owner", async () => {
   const w = world({ tracking: { on: true, time: T0 - HOUR } });
   patch(w, {
@@ -102,7 +127,8 @@ test("the update in the middle of a trip: the old guide goes, the buttons come, 
   // The estimate's old message becomes the post that stays; the map is the one pin.
   assert.equal(sent(w, "editMessageText")[0].message_id, 7);
   assert.match(rest(w), /Поход идёт/);
-  assert.deepEqual(sent(w, "unpinChatMessage").map((p) => p.message_id), [7]);
+  // The old guide may be too old to delete: at least it is not pinned.
+  assert.deepEqual(sent(w, "unpinChatMessage").map((p) => p.message_id), [35, 31, 7]);
   const calls = w.telegram.calls.length;
   await w.run(T0 + 5 * MIN);
   assert.equal(w.telegram.calls.length, calls, "once");
@@ -171,6 +197,73 @@ test("«I'm back» with the track on closes the map; a point sent before it open
   await w.run(T0 + 2 * HOUR);
   assert.equal(sent(w, "sendLocation").length, 2);
   assert.match(rest(w), /Поход идёт/);
+});
+
+test("«I'm back» first, tracking off later: the return stays marked, no place in the post", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  w.feed.push(off("2", T0 + HOUR + 15 * MIN));
+  await w.run(T0 + HOUR + 20 * MIN);
+  await w.run(T0 + 14 * HOUR);
+  assert.match(rest(w), /Сэм вернулся/);
+  assert.doesNotMatch(rest(w), /не отмечено|41\.5/);
+});
+
+test("a late point read minutes after «I'm back», with the map closed at a rest, opens no map", async () => {
+  const w = world({ env: { LIVE_STOP_AFTER_MIN: "300" } });
+  await trip(w);
+  await w.run(T0 + 5 * HOUR);
+  assert.equal(w.state().live, null);
+  w.says("✅ Вернулся");
+  await w.run(T0 + 5 * HOUR + 4 * MIN);
+  w.feed.push(point("2", T0 + 5 * HOUR));
+  await w.run(T0 + 5 * HOUR + 5 * MIN);
+  assert.equal(sent(w, "sendLocation").length, 1);
+});
+
+test("«I'm back» while the feed is down: a point may be on its way, so the clean-up waits", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  w.feed = 503;
+  await w.run(T0 + HOUR);
+  await w.run(T0 + 2 * HOUR);
+  assert.deepEqual(deleted(w), []);
+  w.feed = [];
+  await w.run(T0 + 2 * HOUR + 5 * MIN);
+  assert.ok(deleted(w).length > 0);
+});
+
+test("an SOS: the pinned post does not say that all is well", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  await w.run(T0 + HOUR + 10 * MIN);
+  assert.match(rest(w), /тишина в этой группе — это нормально/);
+  w.feed.push(ev("5", T0 + 5 * HOUR, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(T0 + 5 * HOUR);
+  const post = () => sent(w, "editMessageText").filter((p) => p.chat_id === GROUP).at(-1).text;
+  assert.match(post(), /SOS/);
+  assert.doesNotMatch(post(), /нормально|похода нет/);
+  w.feed.push(ev("6", T0 + 6 * HOUR, "Emergency canceled from device."));
+  await w.run(T0 + 6 * HOUR);
+  assert.doesNotMatch(post(), /SOS/);
+});
+
+test("what came between «I'm back» and the clean-up goes too, a bit later", async (c) => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  await deviceMessage(w, c, T0 + HOUR + 3 * MIN);
+  await w.run(T0 + HOUR + 10 * MIN);
+  const late = w.telegram.calls.filter((x) => x.method === "sendMessage" && /Ответить на устройство/.test(x.payload.text))[0].id;
+  assert.ok(!deleted(w).includes(late), "the group has time to read it");
+  await w.run(T0 + 49 * HOUR);
+  assert.ok(deleted(w).includes(late));
 });
 
 test("a new point within ten minutes of «I'm back» keeps everything", async () => {

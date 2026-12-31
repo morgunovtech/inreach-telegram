@@ -163,7 +163,7 @@ export function besideTidy(impl, { estimate = false } = {}) {
     const body = init?.body ? JSON.parse(init.body) : {};
     const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
     if (/\/(sendMessage|editMessageText)$/.test(url)) {
-      if (/похода нет|Поход идёт|No trip now|A trip is on/.test(body.text)) return ok({ message_id: id++ });
+      if (/похода нет|Поход идёт|No trip now|A trip is on|<b>SOS с inReach\.<|<b>SOS from the inReach\.</.test(body.text)) return ok({ message_id: id++ });
       if (!estimate && /оценка расходов|spending estimate/.test(body.text)) return ok({ message_id: id++ });
     }
     if (/\/(deleteMessages?|editMessageReplyMarkup)$/.test(url)) return ok(true);

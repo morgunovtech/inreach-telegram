@@ -42,6 +42,8 @@ export function noteTracking(state, events, now) {
     // already counted (the daily recount) does not count again.
     const toggle = isToggle(e.event);
     if (e.time === s.time && ((says === "on" && !toggle) || (s.id && byId(e.id, s.id) <= 0))) continue;
+    // A stop ends a trip only if there was one: after «I'm back» it may come alone.
+    if (says === "on" || s.on) s.started = true;
     s.on = says === "on";
     s.time = e.time;
     if (toggle) s.id = e.id;
@@ -52,6 +54,8 @@ export function noteTracking(state, events, now) {
 
 // Stopped on the device, not by «I'm back» or by a week of silence.
 export const stoppedOnDevice = ({ tracking: s }) => Boolean(s && !s.on && s.id && !s.gaveUp);
+// … and a trip that nobody has ended yet.
+export const tripStopped = (state) => stoppedOnDevice(state) && Boolean(state.tracking.started);
 
 // The owner says they are back: quiet until the next track point.
 export function disarm(state, now) {

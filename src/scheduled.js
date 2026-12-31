@@ -271,17 +271,12 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   if (state.live && newest && !renewed) {
     const lang = langOf(env, state);
     try {
-      await call(
+      // An edit without the buttons takes them away.
+      await callWithButtons(
         env,
         "editMessageLiveLocation",
-        {
-          chat_id: chat,
-          message_id: state.live.messageId,
-          latitude: newest.lat,
-          longitude: newest.lon,
-          // An edit without the buttons takes them away.
-          reply_markup: guideButtons(lang),
-        },
+        { chat_id: chat, message_id: state.live.messageId, latitude: newest.lat, longitude: newest.lon },
+        guideButtons(lang),
         fetchImpl,
       );
       state.live.time = newest.time;
@@ -303,7 +298,7 @@ export async function updateLive(state, events, env, now, fetchImpl) {
     // is not moving may send no track point for hours after the start. A lone
     // message has its own pin.
     // A point sent before «I'm back» and read after it opens nothing.
-    const ended = state.tidy?.closedAt || 0;
+    const ended = Math.max(state.tidy?.closedAt || 0, state.tidy?.back?.time || 0);
     const tracking = fresh.some((e) => trackingState(e.event) === "on" && e.time > ended && now - e.time < stopAfter(env));
     // A replacement whose send failed is retried silently, while that trip lasts.
     const retry = now - (state.restartSince || 0) < stopAfter(env);
@@ -331,6 +326,17 @@ export async function updateLive(state, events, env, now, fetchImpl) {
   }
 }
 
+// The buttons must never cost the group its map: refused, it goes without them.
+async function callWithButtons(env, method, body, buttons, fetchImpl) {
+  try {
+    return await call(env, method, { ...body, reply_markup: buttons }, fetchImpl);
+  } catch (err) {
+    if (notModified(err) || !/button|markup|url/i.test(err.description || "")) throw err;
+    console.log(`live: buttons refused (${err.message})`);
+    return call(env, method, body, fetchImpl);
+  }
+}
+
 async function startLive(state, point, env, now, fetchImpl, silent) {
   const lang = langOf(env, state);
   const body = {
@@ -342,14 +348,7 @@ async function startLive(state, point, env, now, fetchImpl, silent) {
     disable_notification: silent,
   };
   try {
-    let sent;
-    try {
-      sent = await call(env, "sendLocation", { ...body, reply_markup: guideButtons(lang) }, fetchImpl);
-    } catch (err) {
-      if (!/button|markup|url/i.test(err.description || "")) throw err;
-      console.log(`live: buttons refused (${err.message})`);
-      sent = await call(env, "sendLocation", body, fetchImpl);
-    }
+    const sent = await callWithButtons(env, "sendLocation", body, guideButtons(lang), fetchImpl);
     state.live = { messageId: sent.message_id, time: point.time, since: now, face: lang };
     noteSent(state, sent.message_id, now, "map");
     state.pinNext = sent.message_id;
@@ -428,10 +427,10 @@ async function stopLive(state, env, fetchImpl) {
 async function flushStops(state, env, fetchImpl) {
   if (!state.stopping?.length) return;
   const left = [];
-  const reply_markup = guideButtons(langOf(env, state), true);
+  const buttons = guideButtons(langOf(env, state), true);
   for (const id of state.stopping) {
     try {
-      await call(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id, reply_markup }, fetchImpl);
+      await callWithButtons(env, "stopMessageLiveLocation", { chat_id: env.TELEGRAM_CHAT_ID, message_id: id }, buttons, fetchImpl);
     } catch (err) {
       console.log(`live: stop failed (${err.message})`);
       if (err.status !== 400) left.push(id);

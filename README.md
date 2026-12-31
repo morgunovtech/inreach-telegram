@@ -83,7 +83,7 @@ The bot answers one person, the owner: the first person to send it `/start` in a
   If silent: call Anna +998…, then mountain rescue
   ```
   Times are in `TIME_ZONE`; dates are day.month. «Back by» is required, at most 30 days ahead. «Contact» is «every N h» or «every N min» (10 minutes to 48 hours) or «by HH:MM»; without it the bot watches only the return time. The Russian labels (`Маршрут`, `Связь`, `Вернусь`, `Если тишина`) work too. The bot replies with the time it expects contact by; a mistake gets the reason and the template.
-- **✅ I'm back** closes the plan and tells the group quietly. Without a plan it keeps the track's alarm quiet until the next point; if the alarm has already gone off, the group is told quietly too.
+- **✅ I'm back** closes the plan and tells the group quietly. It also keeps the track's alarm quiet until the next point, and 10 minutes later the bot cleans the group. Without a plan it does the same. Pressed by mistake: a new plan or the next track point within these 10 minutes cancels the clean-up.
 - **📍 Status** shows the plan, the last contact and when the bot expects the next one, or says that there is no plan; while tracking is on, also when the track's alarm is due.
 
 The Russian buttons are in [README.ru.md](README.ru.md); a button from either language works whichever language is on.

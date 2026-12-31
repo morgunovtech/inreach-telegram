@@ -19,7 +19,7 @@ import { langOf, t } from "./i18n.js";
 import { lastPlace } from "./plan.js";
 import { sosOpen } from "./sos.js";
 import { call, esc, formatTime } from "./telegram.js";
-import { stoppedOnDevice } from "./track.js";
+import { tripStopped } from "./track.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -107,12 +107,21 @@ async function moveOver(state, env, fetchImpl) {
     } catch (err) {
       if (!notModified(err)) {
         console.log(`live: buttons failed (${err.message})`);
-        return;
+        // A 400: the map is gone, or takes no buttons. Not asked again.
+        if (err.status !== 400) return;
       }
     }
     state.live.face = lang;
   }
-  if (state.guide) queueDelete(state, [state.guide.messageId, ...(state.guide.old || [])]);
+  if (state.guide) {
+    const ids = [state.guide.messageId, ...(state.guide.old || [])];
+    for (const id of ids) {
+      // Too old to delete, it is at least not pinned.
+      const err = await tryCall(env, "unpinChatMessage", { message_id: id }, "guide: unpin", fetchImpl);
+      if (err && err.status !== 400) return;
+    }
+    queueDelete(state, ids);
+  }
   delete state.guide;
   delete state.guideFor;
 }
@@ -141,15 +150,15 @@ export function sosHolds(state, back) {
 }
 
 // Never while anybody may still need what is in the group: a plan, an alarm or
-// an SOS is open, or the feed is down and a new start cannot be seen.
+// an SOS is open, or the feed is down and a new point cannot be seen.
 function isOver(state, now) {
   const s = state.tidy;
-  if (state.plan || alarmOpen(state)) return false;
+  if (state.plan || alarmOpen(state) || state.feedDownSince) return false;
   if (s.back) {
     return now - s.back.time >= BACK_DELAY_MIN * MINUTE && !sosHolds(state, s.back.time);
   }
-  if (state.live || state.feedDownSince || sosOpen(state.sos, s.closedAt)) return false;
-  if (!stoppedOnDevice(state) || state.tracking.time <= (s.closedAt || 0)) return false;
+  if (state.live || sosOpen(state.sos, s.closedAt)) return false;
+  if (!tripStopped(state) || state.tracking.time <= (s.closedAt || 0)) return false;
   return now - Math.max(state.tracking.time, state.contact?.time || 0) >= AFTER_STOP;
 }
 
@@ -158,7 +167,7 @@ async function clean(state, env, now, fetchImpl) {
   const end = s.back?.time ?? now;
   let mails;
   try {
-    mails = await mailIds(env.STATE, end);
+    mails = await mailMessages(env.STATE);
   } catch (err) {
     console.log(`tidy: the messages were not listed (${err.message})`);
     return;
@@ -176,8 +185,11 @@ async function clean(state, env, now, fetchImpl) {
     await tryCall(env, "unpinChatMessage", { message_id: id }, "tidy: unpin", fetchImpl);
   }
   if (state.live) state.stopping = [...(state.stopping || []), state.live.messageId];
-  queueDelete(state, [...maps, ...mails, ...(s.sent || []).filter((m) => m.time < end).map((m) => m.id)]);
-  const left = (s.sent || []).filter((m) => m.time >= end);
+  const all = [...(s.sent || []), ...mails];
+  queueDelete(state, [...maps, ...all.filter((m) => m.time < end).map((m) => m.id)]);
+  // «Is back» and what came after it: the group has not had time to read it. It
+  // goes like an old alarm.
+  const left = all.filter((m) => m.time >= end && !maps.includes(m.id)).map((m) => ({ ...m, kind: "note" }));
   s.sent = left.length ? left : undefined;
   state.live = null;
   state.pinNext = null;
@@ -186,26 +198,29 @@ async function clean(state, env, now, fetchImpl) {
   state.rested = undefined;
   s.closedAt = s.back?.time ?? state.tracking.time;
   s.cleanedAt = now;
+  delete state.tracking?.started;
   delete s.back;
   console.log("tidy: the trip is over, the group is cleaned");
   await pinPost(state, env, fetchImpl);
 }
 
-async function mailIds(kv, end) {
-  const ids = [];
+async function mailMessages(kv) {
+  const sent = [];
   const { keys } = await kv.list({ prefix: SENT_PREFIX });
   for (const { name } of keys) {
     const mail = JSON.parse((await kv.get(name)) || "null");
-    if (mail && mail.time < end) ids.push(...mail.ids);
+    for (const id of mail?.ids || []) sent.push({ id, time: mail.time });
   }
-  return ids;
+  return sent;
 }
 
 function postText(state, env) {
   const lang = langOf(env, state);
   const tz = env.TIME_ZONE || "UTC";
   const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
-  const { rest } = state.tidy;
+  const { rest, closedAt } = state.tidy;
+  // Above all: never «all is well» over an SOS nobody cancelled.
+  if (sosOpen(state.sos, Math.max(closedAt || 0, rest?.time || 0))) return t(lang, "restSos");
   if (rest?.time) return t(lang, "restBack", esc(rest.name), time(rest.time));
   if (rest) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));

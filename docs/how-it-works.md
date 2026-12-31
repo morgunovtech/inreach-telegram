@@ -67,7 +67,7 @@ A point without a GPS fix is counted but not shown. A start without a fix opens 
 
 ### The guide for the group
 
-A live location cannot carry a text, but it can carry buttons, so the guide is on the map itself: three short lines (the point updates by itself, still at night is normal, still for 4 hours in the daytime means call) and one for the rest. Each opens the full page, [guide.md](guide.md) or [guide.ru.md](guide.ru.md). When the map stops, its buttons say so. If Telegram refuses the buttons, the map goes out without them.
+A live location cannot carry a text, but it can carry buttons, so the guide is on the map itself: three short lines (the point updates by itself, still at night is normal, still for 4 hours in the daytime means call) and one for the rest. Each opens the full page, [guide.md](guide.md) or [guide.ru.md](guide.ru.md). When the map stops, its buttons say so. If Telegram refuses the buttons, the map goes out, moves and stops without them.
 
 **An injured person can look like a camp.** A device that lies still but works goes on sending its rare points, so no alarm comes. The bot cannot tell the two apart; the guide asks the group to call when the point has not moved for about four hours in the daytime and nobody spoke of a stop. A plan with a return time covers it too.
 
@@ -75,12 +75,13 @@ A live location cannot carry a text, but it can carry buttons, so the guide is o
 
 The group has one pinned message at a time: the live location in a trip, otherwise a post that says there is no trip now. The bot also removes the «pinned a message» lines of its own pins.
 
-A trip is over when the owner pressed «✅ I'm back» (10 minutes later, so that a tap by mistake can be undone: a new track point or a new plan cancels it), or, if that was forgotten, 12 hours after tracking was turned off on the device. Nothing is cleaned while a plan, an alarm or an SOS is open, or, without «I'm back», while the feed does not answer.
+A trip is over when the owner pressed «✅ I'm back» (10 minutes later, so that a tap by mistake can be undone: a new track point or a new plan cancels it), or, if that was forgotten, 12 hours after tracking was turned off on the device. Nothing is cleaned while a plan, an alarm or an SOS is open, or while the feed does not answer. While an SOS is open, the post says so.
 
 Then the post is written first, and only after that the maps, the alarms, the plans and the device's messages go. If «I'm back» was not pressed, the post keeps the last known position.
 
 - What people wrote is never deleted: the bot deletes only by the ids of its own messages.
 - Telegram lets a bot delete only messages younger than 48 hours. So in a long trip the map is replaced silently by a new one every 30 hours, and old alarms go before they are two days old. A plan, an SOS message and the device's messages stay as long as the trip lasts: on a trip longer than two days the older ones stay for good, unless you delete them by hand.
+- «Is back» itself and what came after it stay for up to two days, so that everybody has time to read it.
 - After a clean-up, points older than the end of the trip open no new map.
 
 ## The spending estimate
