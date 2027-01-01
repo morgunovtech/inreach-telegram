@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 — 2027-01-01
+
+- The bot now sees when the watchdog does not take its reports: a check deleted at healthchecks.io answers `200` «OK (not found)», which 1.7.0 took for a yes. After half an hour the owner gets one message, and one more when it works again.
+
 ## 1.7.0 — 2027-01-01
 
 An alarm that is hard to sleep through, and a watchdog over the bot.
