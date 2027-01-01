@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { t } from "../src/i18n.js";
 import { HOUR, MIN, T0, captureLogs, point, setup } from "./world.js";
 
 const logs = captureLogs();
@@ -17,7 +18,9 @@ function world(o = {}) {
     if (url.startsWith("https://watch.example/")) {
       w.pings.push({ url, method: init?.method || "GET" });
       if (w.ping instanceof Error) throw w.ping;
-      return new Response("", { status: w.ping || 200 });
+      if (w.ping instanceof Response) return w.ping.clone();
+      if (typeof w.ping === "string") return new Response(w.ping, { status: 200 });
+      return new Response("OK", { status: w.ping || 200 });
     }
     if (url.endsWith("/getChat") || url.endsWith("/getChatMember")) {
       const asked = url.endsWith("/getChat") ? w.chat : w.member;
@@ -40,8 +43,9 @@ test("a healthy bot reports every 5 minutes", async () => {
 test("no address, no report; an address that is not https is not used", async () => {
   for (const HEARTBEAT_URL of [undefined, "", "http://watch.example/x", "nonsense"]) {
     const w = world({ env: { HEARTBEAT_URL } });
-    await w.run(T0);
+    await every5(w, 0, 60);
     assert.deepEqual(w.pings, []);
+    assert.equal(told(w).length, HEARTBEAT_URL ? 1 : 0, "a wrong address is told, no address is not");
   }
 });
 
@@ -121,4 +125,101 @@ test("a watchdog that does not answer harms nothing, and its address is never lo
     assert.match(logs.join("\n"), /heartbeat: failed/);
     assert.doesNotMatch(logs.join("\n"), /watch\.example|made-up-token/);
   }
+});
+
+const told = (w) => w.owner().map((p) => p.text);
+const every5 = async (w, from, to) => {
+  for (let m = from; m <= to; m += 5) await w.run(T0 + m * MIN);
+};
+
+// healthchecks.io answers 200 «OK (not found)» for a check that was deleted.
+test("the watchdog takes no reports for half an hour: the owner is told once, and once when it does again", async () => {
+  const page = new Response("<html>OK</html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+  const moved = new Response(null, { status: 302, headers: { location: "https://watch.example/login" } });
+  for (const ping of ["OK (not found)", 404, 500, new Error("timeout"), page, moved]) {
+    const w = world();
+    await w.run(T0);
+    w.ping = ping;
+    await every5(w, 5, 30);
+    assert.deepEqual(told(w), [], String(ping));
+    await every5(w, 35, 120);
+    assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "30 мин")], String(ping));
+    w.ping = undefined;
+    await every5(w, 125, 180);
+    assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "30 мин"), t("ru", "watchdogHears")], String(ping));
+    assert.equal(w.kv.store.get("watchdog"), undefined);
+  }
+});
+
+test("a short failure of the watchdog is not worth a message, and «rate limited» is no failure", async () => {
+  const w = world();
+  w.ping = 502;
+  await every5(w, 0, 20);
+  w.ping = "OK (rate limited)";
+  await every5(w, 25, 90);
+  assert.deepEqual(told(w), []);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
+});
+
+test("the owner could not be told about the watchdog: tried again", async () => {
+  const w = world();
+  w.ping = "OK (not found)";
+  w.fail = (url, init) => url.endsWith("/sendMessage") && init.body.includes(t("ru", "watchdogDeaf", "30 мин").slice(0, 20)) && 502;
+  await every5(w, 0, 30);
+  assert.deepEqual(told(w), []);
+  w.fail = undefined;
+  await every5(w, 35, 60);
+  assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "35 мин")]);
+});
+
+test("the watchdog was switched off while it took no reports: nothing is left of it", async () => {
+  const w = world();
+  w.ping = "OK (not found)";
+  await every5(w, 0, 40);
+  delete w.env.HEARTBEAT_URL;
+  await every5(w, 45, 60);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
+  assert.equal(told(w).length, 1);
+});
+
+test("hc-ping.com says «OK» and nothing else counts", async () => {
+  const url = "https://hc-ping.com/made-up";
+  for (const [body, deaf] of [["OK", false], ["OK (rate limited)", false], ["Welcome", true]]) {
+    const w = world({ env: { HEARTBEAT_URL: url } });
+    const inner = w.impl;
+    w.impl = async (u, init) => {
+      if (u !== url) return inner(u, init);
+      assert.equal(init.redirect, "manual");
+      return new Response(body);
+    };
+    await every5(w, 0, 40);
+    assert.equal(told(w).length, deaf ? 1 : 0, body);
+  }
+});
+
+test("two short failures with a long pause between them are not one long failure", async () => {
+  const w = world();
+  w.ping = 502;
+  await w.run(T0);
+  w.member = { status: "restricted", can_send_messages: false };
+  await every5(w, 5, 180);
+  w.member = { status: "member" };
+  await every5(w, 185, 200);
+  assert.deepEqual(told(w), []);
+});
+
+test("KV takes no writes: the owner is not told again and again", async () => {
+  const w = world();
+  w.ping = "OK (not found)";
+  await every5(w, 0, 25);
+  const { put } = w.kv;
+  w.kv.put = async (key, ...rest) => {
+    if (key === "watchdog") throw new Error("KV put() limit exceeded for the day.");
+    return put.call(w.kv, key, ...rest);
+  };
+  await every5(w, 30, 90);
+  assert.deepEqual(told(w), []);
+  w.kv.put = put;
+  await every5(w, 95, 200);
+  assert.equal(told(w).length, 1);
 });

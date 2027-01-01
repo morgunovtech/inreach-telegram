@@ -76,7 +76,7 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
   // Last of all, after the state is saved. Not healthy: Telegram gave no updates,
   // or did not take an alarm or a reminder.
-  if (feedDue && healthy) await reportAlive(env, fetchImpl);
+  if (feedDue && healthy) await reportAlive(state, env, now, fetchImpl);
 }
 
 async function readFeed(state, env, now, fetchImpl) {

@@ -145,6 +145,9 @@ const ru = {
   ownerFeedDown: (quiet) =>
     `⚠️ <b>Не вижу карту Garmin</b> уже ${quiet}. Пока так, я не замечу ни старт трека, ни тишину, ни SOS. Сообщения с прибора приходят как обычно. Если это не пройдёт само, проверь карту MapShare: включена ли она и не менялся ли код доступа.`,
   ownerFeedBack: "✅ Снова вижу карту Garmin.",
+  watchdogDeaf: (time) =>
+    `⚠️ <b>Сторож не принимает мои отметки</b> уже ${time}. Пока так, о моей поломке тебе никто не напишет. Проверь, на месте ли моя проверка в healthchecks.io (или в другом сервисе, который ты выбрал) и не менялся ли её адрес.`,
+  watchdogHears: "✅ Сторож снова принимает мои отметки.",
 
   // The guide on the live location's buttons; each opens the whole guide.
   liveButtons: ["🟢 Точка обновляется сама", "😴 Ночью стоит — это нормально", "📞 Днём стоит 4 часа — позвоните"],
@@ -304,6 +307,9 @@ const en = {
   ownerFeedDown: (quiet) =>
     `⚠️ <b>I can't see the Garmin map</b>, for ${quiet} now. Until it is back I will notice neither a start of tracking, nor silence, nor an SOS. Messages from the device arrive as usual. If it does not pass by itself, check your MapShare page: is it on, and has the access code changed?`,
   ownerFeedBack: "✅ I can see the Garmin map again.",
+  watchdogDeaf: (time) =>
+    `⚠️ <b>The watchdog does not take my reports</b>, for ${time} now. Until it does, nobody will tell you if I break. Look whether my check is still at healthchecks.io (or the service you chose) and whether its address has changed.`,
+  watchdogHears: "✅ The watchdog takes my reports again.",
 
   liveButtons: ["🟢 The point updates by itself", "😴 Still at night: that is normal", "📞 Still for 4 h by day: call"],
   liveStopped: "⚪ The map stopped: the last point",

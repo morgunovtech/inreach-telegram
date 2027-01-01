@@ -147,6 +147,9 @@ export function fakeKV(initial = {}) {
       this.puts++;
       store.set(k, v);
     },
+    async delete(k) {
+      store.delete(k);
+    },
     // As Cloudflare may answer: a first page that is empty and not the last.
     async list({ prefix = "", cursor } = {}) {
       if (!cursor) return { keys: [], list_complete: false, cursor: "2" };
