@@ -37,7 +37,7 @@ function setup({ env = {}, state = {} } = {}) {
   w.run = (at) => runCron(w.env, at, impl);
   w.group = () =>
     telegram.calls
-      .filter((c) => c.method === "sendMessage" && !/оценка расходов|spending estimate/.test(c.payload.text))
+      .filter((c) => c.method === "sendMessage" && !/^🔔|оценка расходов|spending estimate/.test(c.payload.text))
       .map((c) => c.payload);
   w.state = () => JSON.parse(kv.store.get(STATE_KEY));
   return w;

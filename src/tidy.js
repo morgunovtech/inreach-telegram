@@ -4,7 +4,7 @@
 //
 // state.tidy:
 //   sent — what the bot posted: { id, time, kind }. «map»: a live location;
-//          «note»: an alarm, its end, «is back»; it may go in the middle of a long
+//          «note»: an alarm, its reminder and its end, «is back»; it may go in the middle of a long
 //          trip too, before it is two days old. «trip»: a plan, an SOS; it goes
 //          only when the trip is over
 //   back — the owner said «I'm back»: { time, name }; no name: before 1.6.0
@@ -53,6 +53,13 @@ export function queueDelete(state, ids) {
   state.tidy ??= {};
   const all = [...new Set([...(state.tidy.del || []), ...ids.filter(Boolean)])];
   state.tidy.del = all.length ? all : undefined;
+}
+
+// A message of the bot's own that has done its job before the trip is over.
+export function deleteSent(state, ids) {
+  queueDelete(state, ids);
+  const left = (state.tidy.sent || []).filter((m) => !ids.includes(m.id));
+  state.tidy.sent = left.length ? left : undefined;
 }
 
 // The guide is on the live location itself: it takes no text, but its buttons

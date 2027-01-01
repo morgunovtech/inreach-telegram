@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 — 2027-01-01
+
+An alarm that is hard to sleep through, and a watchdog over the bot.
+
+- Every loud alarm (the track's silence, a plan's silence and return time, an SOS) has a button, «👁 I see it». Until somebody in the group presses it, a loud reminder comes every 15 minutes (`ALARM_REPEAT_MIN`), for a day. There is one reminder at a time, and the alarm then shows who pressed. Before, an alarm came once.
+- The reminders end by themselves when the alarm does, and on «✅ I'm back».
+- Optional secret `HEARTBEAT_URL`: every 5 minutes the bot reports there that it works, and that service writes to the owner when the reports stop. It reports only when Telegram answers, every alarm went out, the bot is still in the group and its state was saved.
+- The bot now also asks Telegram for presses (`callback_query`), and answers only those of its alarm button in its own group.
+
 ## 1.6.0 — 2026-12-31
 
 One message to read in the group, and nothing left in it after a trip.

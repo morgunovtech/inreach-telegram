@@ -20,7 +20,7 @@ crons = ["* * * * *"]
 
 # Key «state»: the newest point's time, message ids, the month's event ids by
 # kind, the trip plan, whether tracking is on, the last SOS's times, the last
-# contact and position, the pinned post's text. Key «heard»: the time and
+# contact and position, the pinned post's text, the alarms nobody answered. Key «heard»: the time and
 # position of the last mail. Keys «sent:<id>»: a device message's time and ids in
 # the group, for 48 hours. Nothing else of the feed or the messages.
 [[kv_namespaces]]
@@ -50,6 +50,9 @@ SILENCE_GRACE_MIN = "30"
 # tells the group by itself, without a plan. Keep it above two send intervals
 # (2 h here), so that one missed point is not an alarm. «0» turns it off.
 TRACK_SILENCE_HOURS = "5"
+# A loud alarm comes again every so many minutes, for a day, until somebody in
+# the group presses the button under it. «0»: once, without a button.
+ALARM_REPEAT_MIN = "15"
 # The rescue number every alarm tells the group to call. 112 reaches the
 # services of the country the caller is in.
 RESCUE_PHONE = "112"
@@ -77,6 +80,10 @@ TRACK_POINT_PRICE = "0.10"
 #                        Mail from any other name comes
 #                        marked and is not a sign of life. Without it every mail
 #                        Garmin signed counts as the owner's.
+#   HEARTBEAT_URL      — optional: an https address the Worker opens every 5
+#                        minutes while it can do its job (healthchecks.io, or a
+#                        bot that takes heartbeats). It writes to you when this
+#                        stops. Without it nobody watches the bot.
 
 # Workers Logs keep what the Worker prints: delivered or refused and why,
 # never the text or the position. Invocation logs — a line per mail with its

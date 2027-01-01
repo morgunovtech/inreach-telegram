@@ -138,5 +138,5 @@ export function watchTrack(state, env, now, planBack = false) {
     ...rescueLines("trackSilenceDo", "rescueSilent", time(heard), state.contact, env, lang),
     t(lang, "notSos"),
   ].join("\n");
-  return [{ text, silent: false, log: "track: silence alert" }];
+  return [{ text, silent: false, alarm: "track", log: "track: silence alert" }];
 }

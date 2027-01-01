@@ -1,0 +1,29 @@
+// The watchdog over the bot. A broken bot looks like a quiet trip, so while it
+// can do its job it reports to an address every 5 minutes, and that service
+// writes to the owner when the reports stop: healthchecks.io, or any other that
+// expects a GET. The address is a secret (HEARTBEAT_URL): it is never logged, not
+// even inside an error's text.
+
+import { call } from "./telegram.js";
+
+const PATIENCE = 10_000;
+
+// Called at the end of a run that read the bot's updates, sent what it had to
+// send and saved its state. One thing is left that would stay silent until the
+// next alarm: the bot is no longer in the group.
+export async function reportAlive(env, fetchImpl) {
+  const url = String(env.HEARTBEAT_URL || "").trim();
+  if (!url.startsWith("https://")) return;
+  try {
+    await call(env, "getChat", { chat_id: env.TELEGRAM_CHAT_ID }, fetchImpl);
+  } catch (err) {
+    console.log(`heartbeat: held back, the group does not answer (${err.message})`);
+    return;
+  }
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(PATIENCE) });
+    if (!res.ok) console.log(`heartbeat: failed (${res.status})`);
+  } catch (err) {
+    console.log(`heartbeat: failed (${err.name})`);
+  }
+}

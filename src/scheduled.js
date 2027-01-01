@@ -7,10 +7,12 @@
 // Logs say what happened (started, moved, stopped, edited, alerted, the feed's
 // HTTP status), never a position or a text.
 
+import { postAlarm, remind } from "./alarm.js";
 import { ownerId, toGroup, pollUpdates } from "./bot.js";
 import { byId, checkinTexts, fetchFeed, isToggle, kindOf, trackingState } from "./feed.js";
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { langOf, t } from "./i18n.js";
+import { reportAlive } from "./heartbeat.js";
 import { formatDuration, watchPlan } from "./plan.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
@@ -52,7 +54,7 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   const before = JSON.stringify(state);
 
   // Every minute: the owner's messages to the bot.
-  await pollUpdates(state, env, now, fetchImpl);
+  let healthy = await pollUpdates(state, env, now, fetchImpl);
 
   // Every 5 minutes (and on the first run): the feed, the counts, the estimate.
   const feedDue = new Date(now).getUTCMinutes() % 5 === 0 || !state.month;
@@ -62,15 +64,18 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   noteTracking(state, events, now);
   // Before anything else that talks to Telegram about the feed.
   noteSos(state, events, now);
-  await postAll(state, "sos", () => watchSos(state, env), env, now, fetchImpl);
+  healthy = (await postAll(state, "sos", () => watchSos(state, env), env, now, fetchImpl)) && healthy;
   await updateLive(state, events, env, now, fetchImpl);
-  await postWatch(state, env, now, fetchImpl);
+  healthy = (await postWatch(state, env, now, fetchImpl)) && healthy;
+  await remind(state, env, now, fetchImpl);
   await tellFeedDown(state, env, now, fetchImpl);
   // Before the estimate: a state saved before 1.6.0 is moved over there.
   await tidyUp(state, env, now, feedDue, fetchImpl);
   if (feedDue) await updateEstimate(state, env, fetchImpl);
 
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
+  // Last of all: a run that failed anywhere above says nothing.
+  if (feedDue && healthy) await reportAlive(env, fetchImpl);
 }
 
 async function readFeed(state, env, now, fetchImpl) {
@@ -178,11 +183,12 @@ async function readHeard(kv) {
   }
 }
 
+// False: the group did not get what it had to hear.
 async function postWatch(state, env, now, fetchImpl) {
   const told = state.plan?.alerted;
-  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, now, fetchImpl))) return;
+  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, now, fetchImpl))) return false;
   const planBack = Boolean(told && !state.plan?.alerted);
-  await postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, now, fetchImpl);
+  return postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, now, fetchImpl);
 }
 
 // Posts what a watch has to say. Not sent: the watch's state is put back, and
@@ -191,7 +197,9 @@ async function postAll(state, key, watch, env, now, fetchImpl) {
   const snapshot = JSON.stringify(state[key] ?? null);
   for (const m of watch()) {
     try {
-      await toGroup(state, env, m.text, { silent: m.silent, now, kind: key === "sos" ? "trip" : "note" }, fetchImpl);
+      const kind = key === "sos" ? "trip" : "note";
+      if (m.alarm) await postAlarm(state, env, m, now, kind, fetchImpl);
+      else await toGroup(state, env, m.text, { silent: m.silent, now, kind }, fetchImpl);
       console.log(m.log);
     } catch (err) {
       console.log(`${m.log} failed (${err.message})`);

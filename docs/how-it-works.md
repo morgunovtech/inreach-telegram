@@ -24,12 +24,13 @@ owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest
                              · after the trip: one pinned post, the rest deleted
                              · the plan, and an alert if contact is overdue
                              · an alarm when the track goes silent
+                             · a reminder until somebody presses its button
                              · an SOS seen in the feed
 ```
 
 The device's firmware is not modified. SOS, tracking and the Garmin subscription stay as they were. The Worker only reads the mail Garmin already sends to any e-mail recipient, and the MapShare feed Garmin documents for polling («About inReach KML Feeds» on support.garmin.com).
 
-Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the clean-up](#the-clean-up) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
+Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the clean-up](#the-clean-up) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the reminders](#the-reminders) · [the watchdog](#the-watchdog) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
 
 ## The mail
 
@@ -107,7 +108,7 @@ When the MapShare feed shows an SOS from the device, the group gets one loud mes
 
 ## The track's alarm
 
-It needs no plan. While tracking is on and no signal of any kind (a track point, a message, a check-in) came for `TRACK_SILENCE_HOURS` (5; `0` turns the alarm off) hours, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, what to do, the number to call and a text for the rescuers. The next signal gets one more message.
+It needs no plan. While tracking is on and no signal of any kind (a track point, a message, a check-in) came for `TRACK_SILENCE_HOURS` (5; `0` turns the alarm off) hours, the bot posts one alarm to the group ([with reminders](#the-reminders)): when the device was last heard from, the last known position with map links, what to do, the number to call and a text for the rescuers. The next signal gets one more message.
 
 - «Tracking turned off» from the device ends the watch; so does «✅ I'm back», until the next point. After a week of silence the watch ends by itself.
 - With a plan that expects contact more rarely than `TRACK_SILENCE_HOURS`, the alarm waits for the plan's interval plus its grace. A silence the plan's alert has already reported is not reported twice.
@@ -120,9 +121,26 @@ It needs no plan. While tracking is on and no signal of any kind (a track point,
 
 A dead-man's switch for a trip that needs more than the track's alarm. The owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group.
 
-Any sign of life counts as contact: a mail from the owner's device ([whose device](#the-mail)), a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts **once** to the group: when the device was last heard from, the last known position with map links, the plan, the number to call and a text for the rescuers. When contact returns it posts once more, with how long the silence lasted.
+Any sign of life counts as contact: a mail from the owner's device ([whose device](#the-mail)), a check-in, a track point. If none arrives by the expected time plus `SILENCE_GRACE_MIN` (30) minutes, the bot posts one alarm to the group ([with reminders](#the-reminders)): when the device was last heard from, the last known position with map links, the plan, the number to call and a text for the rescuers. When contact returns it posts once more, with how long the silence lasted.
 
 If nobody has pressed «✅ I'm back» by the return time (plus the same grace), the group gets one more alert. A plan nobody closed is dropped a week after its return time.
+
+## The reminders
+
+One notification at night is easily slept through. So every loud alarm (the track's, the two of a plan, an SOS) has a button, «👁 I see it», and while nobody has pressed it, the group gets a loud reminder every `ALARM_REPEAT_MIN` (15; `0` turns the button and the reminders off) minutes, for 24 hours.
+
+- There is one reminder at a time: the new one answers the alarm, and the one before it is deleted.
+- Anybody in the group may press, on the alarm or on the reminder. The reminder goes, and the button turns into the name of whoever pressed, so the others know who has taken it. The bot reads presses once a minute: the name appears within a minute, and Telegram's own spinner may run out before that. The name stays in the group: it is neither stored nor logged.
+- A press answers the alarms up to that message. An alarm that comes later starts its own reminders.
+- The reminders also end when the alarm does: a signal came, tracking was turned off, the SOS was cancelled, or the owner pressed «✅ I'm back».
+- What is not an alarm (contact is back, the feed is down, an SOS that is over) comes once, without a button.
+- If Telegram refuses the button, the alarm goes out without it, once.
+
+## The watchdog
+
+A broken bot looks like a quiet trip. With the secret `HEARTBEAT_URL` set, the Worker sends an empty GET to that address every 5 minutes, and the service behind it ([healthchecks.io](https://healthchecks.io), or a bot that takes heartbeats) writes to the owner when the requests stop. It is sent at the end of a run only if, in that run, Telegram gave the bot its updates, the group got every alarm there was to send, the bot is still in the group, and the state was saved. A Worker that no longer runs, a revoked token, a bot removed from the group and a used-up KV limit all look the same from there: silence.
+
+It does not see two things: that Garmin's mail has stopped reaching the Worker, and that Garmin's feed does not answer. The second has [its own messages](#the-tracks-alarm). And it writes to the owner, who may be out of reach on a trip: the group does not learn of it.
 
 ## The language
 
