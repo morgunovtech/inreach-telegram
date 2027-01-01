@@ -73,15 +73,10 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   await tidyUp(state, env, now, feedDue, fetchImpl);
   if (feedDue) await updateEstimate(state, env, fetchImpl);
 
-  const saved = JSON.stringify(state);
-  if (saved !== before) await env.STATE.put(STATE_KEY, saved);
+  if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
   // Last of all, after the state is saved. Not healthy: Telegram gave no updates,
   // or did not take an alarm or a reminder.
-  if (!feedDue || !healthy) return;
-  await reportAlive(state, env, now, fetchImpl);
-  // What the watchdog answered, when it did not take the report.
-  const after = JSON.stringify(state);
-  if (after !== saved) await env.STATE.put(STATE_KEY, after);
+  if (feedDue && healthy) await reportAlive(state, env, now, fetchImpl);
 }
 
 async function readFeed(state, env, now, fetchImpl) {

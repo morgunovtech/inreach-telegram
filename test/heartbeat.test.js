@@ -18,6 +18,7 @@ function world(o = {}) {
     if (url.startsWith("https://watch.example/")) {
       w.pings.push({ url, method: init?.method || "GET" });
       if (w.ping instanceof Error) throw w.ping;
+      if (w.ping instanceof Response) return w.ping.clone();
       if (typeof w.ping === "string") return new Response(w.ping, { status: 200 });
       return new Response("OK", { status: w.ping || 200 });
     }
@@ -42,8 +43,9 @@ test("a healthy bot reports every 5 minutes", async () => {
 test("no address, no report; an address that is not https is not used", async () => {
   for (const HEARTBEAT_URL of [undefined, "", "http://watch.example/x", "nonsense"]) {
     const w = world({ env: { HEARTBEAT_URL } });
-    await w.run(T0);
+    await every5(w, 0, 60);
     assert.deepEqual(w.pings, []);
+    assert.equal(told(w).length, HEARTBEAT_URL ? 1 : 0, "a wrong address is told, no address is not");
   }
 });
 
@@ -132,7 +134,9 @@ const every5 = async (w, from, to) => {
 
 // healthchecks.io answers 200 «OK (not found)» for a check that was deleted.
 test("the watchdog takes no reports for half an hour: the owner is told once, and once when it does again", async () => {
-  for (const ping of ["OK (not found)", 404, 500, new Error("timeout")]) {
+  const page = new Response("<html>OK</html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+  const moved = new Response(null, { status: 302, headers: { location: "https://watch.example/login" } });
+  for (const ping of ["OK (not found)", 404, 500, new Error("timeout"), page, moved]) {
     const w = world();
     await w.run(T0);
     w.ping = ping;
@@ -143,7 +147,7 @@ test("the watchdog takes no reports for half an hour: the owner is told once, an
     w.ping = undefined;
     await every5(w, 125, 180);
     assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "30 мин"), t("ru", "watchdogHears")], String(ping));
-    assert.equal(w.state().watchdog, undefined);
+    assert.equal(w.kv.store.get("watchdog"), undefined);
   }
 });
 
@@ -154,7 +158,7 @@ test("a short failure of the watchdog is not worth a message, and «rate limited
   w.ping = "OK (rate limited)";
   await every5(w, 25, 90);
   assert.deepEqual(told(w), []);
-  assert.equal(w.state().watchdog, undefined);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
 });
 
 test("the owner could not be told about the watchdog: tried again", async () => {
@@ -174,6 +178,48 @@ test("the watchdog was switched off while it took no reports: nothing is left of
   await every5(w, 0, 40);
   delete w.env.HEARTBEAT_URL;
   await every5(w, 45, 60);
-  assert.equal(w.state().watchdog, undefined);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
+  assert.equal(told(w).length, 1);
+});
+
+test("hc-ping.com says «OK» and nothing else counts", async () => {
+  const url = "https://hc-ping.com/made-up";
+  for (const [body, deaf] of [["OK", false], ["OK (rate limited)", false], ["Welcome", true]]) {
+    const w = world({ env: { HEARTBEAT_URL: url } });
+    const inner = w.impl;
+    w.impl = async (u, init) => {
+      if (u !== url) return inner(u, init);
+      assert.equal(init.redirect, "manual");
+      return new Response(body);
+    };
+    await every5(w, 0, 40);
+    assert.equal(told(w).length, deaf ? 1 : 0, body);
+  }
+});
+
+test("two short failures with a long pause between them are not one long failure", async () => {
+  const w = world();
+  w.ping = 502;
+  await w.run(T0);
+  w.member = { status: "restricted", can_send_messages: false };
+  await every5(w, 5, 180);
+  w.member = { status: "member" };
+  await every5(w, 185, 200);
+  assert.deepEqual(told(w), []);
+});
+
+test("KV takes no writes: the owner is not told again and again", async () => {
+  const w = world();
+  w.ping = "OK (not found)";
+  await every5(w, 0, 25);
+  const { put } = w.kv;
+  w.kv.put = async (key, ...rest) => {
+    if (key === "watchdog") throw new Error("KV put() limit exceeded for the day.");
+    return put.call(w.kv, key, ...rest);
+  };
+  await every5(w, 30, 90);
+  assert.deepEqual(told(w), []);
+  w.kv.put = put;
+  await every5(w, 95, 200);
   assert.equal(told(w).length, 1);
 });

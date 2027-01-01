@@ -2,7 +2,7 @@
 
 ## 1.7.1 — 2027-01-01
 
-- The bot now sees when the watchdog does not take its reports: a check deleted at healthchecks.io answers `200` «OK (not found)», which 1.7.0 took for a yes. After half an hour the owner gets one message, and one more when it works again.
+- The bot now sees when the watchdog does not take its reports: a check deleted at healthchecks.io answers `200` «OK (not found)», which 1.7.0 took for a yes. A web page, a redirect or an address without `https://` is no longer taken for a working watchdog either. After half an hour the owner gets one message, and one more when it works again.
 
 ## 1.7.0 — 2027-01-01
 

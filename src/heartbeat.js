@@ -6,24 +6,34 @@
 //
 // A watchdog that does not take the reports would stay silent when the bot
 // breaks, so after half an hour the owner is told, once, and once more when it
-// takes them again (as TofsDevOps does). state.watchdog, while it does not:
-//   since — the first report it did not take; told — the owner knows
+// takes them again (as TofsDevOps does). The KV key `watchdog`, only while it
+// does not:
+//   since, last — the first and the latest report it did not take in a row
+//   told        — the owner knows
+// A key of its own: KV takes one write a second to a key, and the run has just
+// written the state.
 
 import { ownerId } from "./bot.js";
 import { langOf, t } from "./i18n.js";
 import { formatDuration } from "./plan.js";
 import { call } from "./telegram.js";
 
+export const WATCHDOG_KEY = "watchdog";
+const MINUTE = 60_000;
 const PATIENCE = 10_000;
-const DEAF_AFTER = 30 * 60_000;
+const DEAF_AFTER = 30 * MINUTE;
+// Reports are 5 minutes apart. After a longer pause (the bot itself held them
+// back) a failure is a new one.
+const IN_A_ROW = 12 * MINUTE;
 
 // Called at the end of a run that read the bot's updates, sent the alarms and
 // reminders it had to send and saved its state. One thing is left that would
 // stay silent until the next alarm: the bot may no longer write in the group.
 export async function reportAlive(state, env, now, fetchImpl) {
   const url = String(env.HEARTBEAT_URL || "").trim();
-  if (!url.startsWith("https://")) {
-    delete state.watchdog;
+  const deaf = JSON.parse((await env.STATE.get(WATCHDOG_KEY)) || "null");
+  if (!url) {
+    if (deaf) await save(env.STATE, null);
     return;
   }
   try {
@@ -36,26 +46,52 @@ export async function reportAlive(state, env, now, fetchImpl) {
     return;
   }
   const why = await ping(url, fetchImpl);
-  if (why) {
-    console.log(`heartbeat: failed (${why})`);
-    state.watchdog ??= { since: now };
-    const deaf = now - state.watchdog.since;
-    if (state.watchdog.told || deaf < DEAF_AFTER) return;
-    const lang = langOf(env, state);
-    if (await tellOwner(state, env, t(lang, "watchdogDeaf", formatDuration(deaf, lang)), fetchImpl)) state.watchdog.told = true;
-  } else if (state.watchdog) {
-    if (state.watchdog.told && !(await tellOwner(state, env, t(langOf(env, state), "watchdogHears"), fetchImpl))) return;
-    delete state.watchdog;
+  if (why) console.log(`heartbeat: failed (${why})`);
+  try {
+    await note(why, deaf, state, env, now, fetchImpl);
+  } catch (err) {
+    console.log(`heartbeat: not noted (${err.message})`);
   }
 }
 
-// Undefined: the report was taken; else why not. The body counts too:
-// healthchecks.io answers a deleted check with 200 «OK (not found)».
+async function note(why, deaf, state, env, now, fetchImpl) {
+  const lang = langOf(env, state);
+  if (!why) {
+    if (deaf?.told) await tellOnce(state, env, t(lang, "watchdogHears"), deaf, null, fetchImpl);
+    else if (deaf) await save(env.STATE, null);
+    return;
+  }
+  if (deaf?.told) return;
+  const since = deaf && now - deaf.last <= IN_A_ROW ? deaf.since : now;
+  const next = { since, last: now };
+  if (now - since < DEAF_AFTER) return save(env.STATE, next);
+  const text = t(lang, "watchdogDeaf", formatDuration(now - since, lang));
+  await tellOnce(state, env, text, next, { ...next, told: true }, fetchImpl);
+}
+
+const save = (kv, value) => (value ? kv.put(WATCHDOG_KEY, JSON.stringify(value)) : kv.delete(WATCHDOG_KEY));
+
+// Saved first: with KV's daily limit used up, a message that could not be
+// remembered would come every 5 minutes.
+async function tellOnce(state, env, text, before, after, fetchImpl) {
+  await save(env.STATE, after);
+  if (await tellOwner(state, env, text, fetchImpl)) return;
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // one write a second
+  await save(env.STATE, before);
+}
+
+// Undefined: the report was taken; else why not. A 200 is not enough:
+// healthchecks.io answers a deleted check with «OK (not found)», and the address
+// of a page, not of a check, with the page or its login.
 async function ping(url, fetchImpl) {
+  if (!url.startsWith("https://")) return "the address is not https";
   try {
-    const res = await fetchImpl(url, { signal: AbortSignal.timeout(PATIENCE) });
+    const res = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(PATIENCE) });
     if (!res.ok) return res.status;
-    return /not found/i.test(await res.text()) ? "no such check" : undefined;
+    if (/html/i.test(res.headers.get("content-type") || "")) return "a web page";
+    const text = await res.text();
+    if (/not found/i.test(text)) return "no such check";
+    return url.startsWith("https://hc-ping.com/") && !/^OK/.test(text) ? "not «OK»" : undefined;
   } catch (err) {
     return err.name;
   }
