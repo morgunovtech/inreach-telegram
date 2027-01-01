@@ -12,6 +12,10 @@ export const ev = (id, ms, event, extra = {}) => placemark({ id, when: new Date(
 export const point = (id, ms, extra) => ev(id, ms, "Tracking message received.", extra);
 export const off = (id, ms) => ev(id, ms, "Tracking turned off from device.");
 
+// The Worker's pauses between two writes to one KV key: no test waits for them.
+const realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => realTimeout(fn, ms === 1100 ? 0 : ms, ...args);
+
 // The Worker's log lines of the running test.
 export function captureLogs() {
   const logs = [];

@@ -7,10 +7,11 @@
 //          «note»: an alarm, its reminder and its end, «is back»; it may go in the middle of a long
 //          trip too, before it is two days old. «trip»: a plan, an SOS; it goes
 //          only when the trip is over
-//   back — the owner said «I'm back»: { time, name }; no name: before 1.6.0
+//   back — the owner said «I'm back»: { time, name, told }; told: the id of the
+//          message that said so to the group; no name: before 1.6.0
 //   closedAt, cleanedAt — the end of the last trip cleaned, and when that was
 //   del  — ids to delete, until Telegram took them
-//   post — the post that stays: { id, text, pinned }
+//   post — the post that stays: { id, time, text, pinned }
 //   mails — ids of the device's messages found at the clean-up, for the second look
 //   settled — an SOS older than this is history, though nothing was cleaned yet
 //   old  — saved before 1.6.0, the feed not read since
@@ -234,10 +235,13 @@ async function clean(state, env, now, fetchImpl) {
   }
   if (state.live) state.stopping = [...(state.stopping || []), state.live.messageId];
   const all = [...(s.sent || []), ...mails];
-  queueDelete(state, [...maps, ...all.filter((m) => m.time < end).map((m) => m.id)]);
-  // «Is back» and what came after it: the group has not had time to read it. It
-  // goes like an old alarm.
-  const left = all.filter((m) => m.time >= end && !maps.includes(m.id)).map((m) => ({ ...m, kind: "note" }));
+  // «Is back» goes too: the post, pinned, says the same with the time.
+  const said = s.back?.told && s.post?.text === restBack(state, env) ? [s.back.told] : [];
+  const gone = [...maps, ...said];
+  queueDelete(state, [...gone, ...all.filter((m) => m.time < end).map((m) => m.id)]);
+  // What came after «I'm back»: the group has not had time to read it. It goes
+  // like an old alarm.
+  const left = all.filter((m) => m.time >= end && !gone.includes(m.id)).map((m) => ({ ...m, kind: "note" }));
   s.sent = left.length ? left : undefined;
   state.live = null;
   state.pinNext = null;
@@ -282,10 +286,18 @@ async function lookAgain(state, env, now) {
   }
 }
 
+const timeIn = (env, lang) => (ms) => esc(formatTime(new Date(ms), env.TIME_ZONE || "UTC", lang));
+
+function restBack(state, env) {
+  const { rest } = state.tidy;
+  const lang = langOf(env, state);
+  return rest.name ? t(lang, "restBack", esc(rest.name), timeIn(env, lang)(rest.time)) : t(lang, "restPlain");
+}
+
 function postText(state, env, now) {
   const lang = langOf(env, state);
   const tz = env.TIME_ZONE || "UTC";
-  const time = (ms) => esc(formatTime(new Date(ms), tz, lang));
+  const time = timeIn(env, lang);
   const { rest, back } = state.tidy;
   // Above all: never «all is well» over an SOS nobody cancelled.
   const settled = back ? Math.min(now - 24 * HOUR, back.time) : 0;
@@ -296,7 +308,7 @@ function postText(state, env, now) {
       .filter(Boolean)
       .join("\n");
   }
-  if (rest?.time) return rest.name ? t(lang, "restBack", esc(rest.name), time(rest.time)) : t(lang, "restPlain");
+  if (rest?.time) return restBack(state, env);
   if (rest?.stop) {
     const head = inTrip(state) ? t(lang, "restNoMap") : t(lang, "restStopped", time(rest.stop));
     return `${head}\n${lastPlace(state.contact, tz, lang)}`;
@@ -307,7 +319,15 @@ function postText(state, env, now) {
 }
 
 async function keepPost(state, env, now, fetchImpl) {
-  if (await writePost(state, env, now, fetchImpl)) await pinPost(state, env, fetchImpl);
+  const s = state.tidy;
+  if (!(await writePost(state, env, now, fetchImpl))) return;
+  await pinPost(state, env, fetchImpl);
+  // In a trip the map is enough. An unpin alone is not: on 2026-12-31 Telegram
+  // took one, and the post stayed pinned. One too old to delete stays as it is.
+  const age = now - (s.post?.time ?? s.cleanedAt ?? 0);
+  if (!s.post || s.post.pinned || !state.live || !state.livePins?.length || s.rest || age >= LAST_CALL) return;
+  queueDelete(state, [s.post.id]);
+  delete s.post;
 }
 
 // True: the group has the post as it should read, or needs none now.
@@ -343,7 +363,7 @@ async function writePost(state, env, now, fetchImpl) {
   if (!s.rest && (inTrip(state) || hasMap(state))) return true;
   try {
     const sent = await call(env, "sendMessage", { ...body, disable_notification: true }, fetchImpl);
-    s.post = { id: sent.message_id, text, pinned: false };
+    s.post = { id: sent.message_id, time: now, text, pinned: false };
     console.log("post: sent");
     return true;
   } catch (err) {

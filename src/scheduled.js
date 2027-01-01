@@ -13,13 +13,14 @@ import { byId, checkinTexts, fetchFeed, isToggle, kindOf, trackingState } from "
 import { compute, count, formatEstimate, monthKey, monthStart, prices } from "./estimate.js";
 import { langOf, t } from "./i18n.js";
 import { reportAlive } from "./heartbeat.js";
-import { formatDuration, watchPlan } from "./plan.js";
+import { STATE_KEY, loadState, withState } from "./memory.js";
+import { formatDuration, planSteps } from "./plan.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
 import { RENEW_AFTER, guideButtons, noteSent, queueDelete, tidyUp } from "./tidy.js";
-import { feedIsDown, noteTracking, stoppedOnDevice, trackLimit, watchTrack } from "./track.js";
+import { feedIsDown, noteTracking, stoppedOnDevice, trackLimit, watchPlace, watchTrack } from "./track.js";
 
-export const STATE_KEY = "state";
+export { STATE_KEY, loadState };
 // Written by the mail handler: the month's messages and check-ins, counted
 // from the mail Garmin sends (the feed sees only what was sent to MapShare).
 export const mailKey = (ms) => `mail:${monthKey(ms)}`;
@@ -32,27 +33,26 @@ const DAY = 24 * 60 * MINUTE;
 // feed late is still seen. Once a day the whole month is read again and
 // replaces the count.
 const WINDOW = 48 * 60 * MINUTE;
+const AHEAD = 10 * MINUTE;
 // Telegram: a live location that can be edited until it is stopped.
 const LIVE_FOREVER = 0x7fffffff;
-
-export async function loadState(kv) {
-  const raw = await kv.get(STATE_KEY);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
 
 export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   if (!env.STATE || !env.MAPSHARE_NAME || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
     console.log("cron: not configured (STATE, MAPSHARE_NAME or the Telegram secrets are missing)");
     return;
   }
-  const state = await loadState(env.STATE);
-  const before = JSON.stringify(state);
+  let alive = null;
+  await withState(env.STATE, now, async (state) => {
+    if (await step(state, env, now, fetchImpl)) alive = state;
+  });
+  // Last of all, after the state is saved. Not healthy: Telegram gave no updates,
+  // or did not take an alarm or a reminder.
+  if (alive) await reportAlive(alive, env, now, fetchImpl);
+}
 
+// True: the bot did its job, and it is time to report that.
+async function step(state, env, now, fetchImpl) {
   // Every minute: the owner's messages to the bot.
   let healthy = await pollUpdates(state, env, now, fetchImpl);
 
@@ -72,11 +72,7 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   // Before the estimate: a state saved before 1.6.0 is moved over there.
   await tidyUp(state, env, now, feedDue, fetchImpl);
   if (feedDue) await updateEstimate(state, env, fetchImpl);
-
-  if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
-  // Last of all, after the state is saved. Not healthy: Telegram gave no updates,
-  // or did not take an alarm or a reminder.
-  if (feedDue && healthy) await reportAlive(state, env, now, fetchImpl);
+  return feedDue && healthy;
 }
 
 async function readFeed(state, env, now, fetchImpl) {
@@ -117,6 +113,11 @@ async function readFeed(state, env, now, fetchImpl) {
   let events;
   try {
     events = await fetchFeed(env, full ? Math.min(start, since) : since, fetchImpl);
+    // Points do not leave the map: an empty answer while the last one must still
+    // be in it is an outage. The alarm would take it for the device's silence.
+    if (!events.length && state.seen > now - WINDOW) throw new Error("feed: HTTP 200, but the points are gone");
+    // A wrong clock must not put the alarm off.
+    events = events.filter((e) => e.time <= now + AHEAD);
     state.feedDownSince = null;
   } catch (err) {
     console.log(err.message);
@@ -187,21 +188,23 @@ async function readHeard(kv) {
 // False: the group did not get what it had to hear.
 async function postWatch(state, env, now, fetchImpl) {
   const told = state.plan?.alerted;
-  if (!(await postAll(state, "plan", () => watchPlan(state, env, now), env, now, fetchImpl))) return false;
+  if (!(await postAll(state, "plan", () => planSteps(state, env, now), env, now, fetchImpl))) return false;
   const planBack = Boolean(told && !state.plan?.alerted);
-  return postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, now, fetchImpl);
+  if (!(await postAll(state, "tracking", () => watchTrack(state, env, now, planBack), env, now, fetchImpl))) return false;
+  return postAll(state, "place", () => watchPlace(state, env), env, now, fetchImpl);
 }
 
-// Posts what a watch has to say. Not sent: the watch's state is put back, and
-// it tries again next minute.
+// Posts what a watch has to say. Not sent: the watch's state is put back to where
+// it was after the last message that went out, and it tries again next minute.
 async function postAll(state, key, watch, env, now, fetchImpl) {
-  const snapshot = JSON.stringify(state[key] ?? null);
+  let snapshot = JSON.stringify(state[key] ?? null);
   for (const m of watch()) {
     try {
       const kind = key === "sos" ? "trip" : "note";
       if (m.alarm) await postAlarm(state, env, m, now, kind, fetchImpl);
       else await toGroup(state, env, m.text, { silent: m.silent, now, kind }, fetchImpl);
       console.log(m.log);
+      snapshot = JSON.stringify(state[key] ?? null);
     } catch (err) {
       console.log(`${m.log} failed (${err.message})`);
       state[key] = JSON.parse(snapshot);

@@ -117,6 +117,7 @@ test("the update in the middle of a trip: the old guide goes, the buttons come, 
     seen: T0 - HOUR,
     contact: { time: T0 - HOUR, lat: 41.5, lon: 69.25, placeTime: T0 - HOUR },
   });
+  w.feed = [point("1", T0 - HOUR)];
   await w.run(T0);
   assert.equal(sent(w, "editMessageReplyMarkup")[0].message_id, 33);
   assert.deepEqual(deleted(w).sort(), [31, 35]);
@@ -169,15 +170,64 @@ test("«I'm back»: ten minutes later everything of the trip is gone and one pos
   const gone = deleted(w);
   assert.ok(gone.includes(map));
   assert.equal(new Set(gone).size, gone.length);
-  assert.equal(gone.length, 4, "the map, the plan, the device's message and its pin");
+  assert.equal(gone.length, 5, "the map, the plan, the device's message and its pin, and «back»: the post says it");
   assert.match(rest(w), /Сэм вернулся.*\n.*похода нет/s);
   assert.doesNotMatch(rest(w), /Последнее место/);
-  // The post is pinned; «back» itself stays for the group to see, two days at most.
+  // The post is pinned.
   assert.ok(w.telegram.calls.slice(before).some((c) => c.method === "pinChatMessage" && c.payload.chat_id === GROUP));
   await w.run(T0 + 2 * HOUR + 47 * HOUR);
   assert.equal(deleted(w).length, 5);
   await w.run(T0 + 2 * HOUR + 48 * HOUR);
   assert.equal(deleted(w).length, 5);
+});
+
+test("what the group hears after «I'm back» stays for it to read, two days at most", async (c) => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  await deviceMessage(w, c, T0 + HOUR + MIN);
+  await w.run(T0 + HOUR + 10 * MIN);
+  const before = deleted(w).length;
+  await w.run(T0 + 47 * HOUR);
+  assert.equal(deleted(w).length, before);
+  await w.run(T0 + 48 * HOUR + 2 * MIN);
+  assert.equal(deleted(w).length, before + 2, "the message and its pin");
+});
+
+test("a new trip: the post goes, and the map is the one thing pinned", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  await w.run(T0 + HOUR + 10 * MIN);
+  const post = w.state().tidy.post.id;
+  w.feed.push(off("2", T0 + HOUR + 15 * MIN), point("3", T0 + 10 * HOUR, { lat: "41.7" }));
+  await w.run(T0 + 10 * HOUR);
+  assert.ok(sent(w, "unpinChatMessage").some((p) => p.message_id === post));
+  assert.ok(deleted(w).includes(post));
+  assert.equal(w.state().tidy.post, undefined);
+  // … and there is a new one, pinned, when the trip is over.
+  w.says("✅ Вернулся", 2);
+  await w.run(T0 + 12 * HOUR);
+  await w.run(T0 + 12 * HOUR + 10 * MIN);
+  assert.ok(w.state().tidy.post.pinned);
+  assert.notEqual(w.state().tidy.post.id, post);
+  assert.match(rest(w), /Сэм вернулся/);
+});
+
+test("a new trip days later: the post, too old to delete, is unpinned and says that a trip is on", async () => {
+  const w = world();
+  await trip(w);
+  w.says("✅ Вернулся");
+  await w.run(T0 + HOUR);
+  await w.run(T0 + HOUR + 10 * MIN);
+  const post = w.state().tidy.post.id;
+  w.feed = [point("3", T0 + 72 * HOUR)];
+  await w.run(T0 + 72 * HOUR);
+  assert.ok(!deleted(w).includes(post));
+  assert.equal(w.state().tidy.post.pinned, false);
+  assert.match(rest(w), /Поход идёт/);
 });
 
 test("«I'm back» with the track on closes the map; a point sent before it opens nothing", async () => {
@@ -554,7 +604,7 @@ test("«I'm back» while the feed is down: a point may be on its way, so the cle
   const answers = w.owner().map((p) => p.text).filter((x) => /10 минут|Garmin сейчас не отвечает/.test(x));
   assert.match(answers.at(-1), /Garmin сейчас не отвечает/);
   assert.deepEqual(deleted(w), []);
-  w.feed = [];
+  w.feed = [point("1", T0)];
   await w.run(T0 + 2 * HOUR + 5 * MIN);
   assert.ok(deleted(w).length > 0);
 });

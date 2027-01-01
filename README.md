@@ -2,7 +2,7 @@
 
 Your family sees your Garmin inReach messages and position in a private Telegram group, without installing Garmin Messenger. A small Cloudflare Worker that you set up yourself passes the messages on, moves a live location while tracking is on, estimates the month's cost and raises an alarm when the device goes silent. Not an SOS replacement.
 
-**Status:** v1.7.1, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
+**Status:** v1.7.2, in the author's own use since December 2026 · **License:** [MIT](LICENSE) · **Русская версия:** [README.ru.md](README.ru.md)
 
 <img src="docs/telegram-group.png" width="450" alt="The private Telegram group as the bot posts to it: one pinned live location with the guide for the group on its buttons, an inReach message from Test Hiker with the send time, coordinates, map links and Garmin's reply link, and its map pin. A drawn mock; the data is made up.">
 
@@ -83,11 +83,11 @@ The bot answers one person, the owner: the first person to send it `/start` in a
 - **🧭 Plan** shows the template. Send the plan back as one message, a line per item — route, contact, return time, what to do if silent:
   ```
   Route: Chimgan → Big Chimgan, camp by the stream
-  Contact: every 2 h
+  Contact: every 9 h
   Back by: 20:00 15.12
   If silent: call Anna +998…, then mountain rescue
   ```
-  Times are in `TIME_ZONE`; dates are day.month. «Back by» is required, at most 30 days ahead. «Contact» is «every N h» or «every N min» (10 minutes to 48 hours) or «by HH:MM»; without it the bot watches only the return time. The Russian labels (`Маршрут`, `Связь`, `Вернусь`, `Если тишина`) work too. The bot replies with the time it expects contact by; a mistake gets the reason and the template.
+  Times are in `TIME_ZONE`; dates are day.month. «Back by» is required, at most 30 days ahead. «Contact» is «every N h» or «every N min» (10 minutes to 48 hours) or «by HH:MM»; without it the bot watches only the return time. At rest the device sends a point about every 4 hours: with a night out take 9 h, less than 5 h gives false alarms. The Russian labels (`Маршрут`, `Связь`, `Вернусь`, `Если тишина`) work too. The bot replies with the time it expects contact by; a mistake gets the reason and the template.
 - **✅ I'm back** closes the plan and tells the group quietly. It also keeps the track's alarm quiet until the next point, and 10 minutes later the bot cleans the group. Without a plan it does the same. Pressed by mistake: a new plan or the next track point within these 10 minutes cancels the clean-up.
 - **📍 Status** shows the plan, the last contact and when the bot expects the next one, or says that there is no plan; while tracking is on, also when the track's alarm is due.
 

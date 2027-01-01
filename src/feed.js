@@ -7,6 +7,8 @@
 // is the track line (no TimeStamp) and is skipped.
 
 export const FEED_BASE = "https://share.garmin.com/feed/share/";
+// A run that waits for Garmin holds up the alarms and the owner's messages.
+const PATIENCE = 20_000;
 
 // d1/d2 are UTC, to the minute: 2012-10-16T06:19z.
 export function feedDate(ms) {
@@ -33,7 +35,8 @@ export async function fetchFeed(env, fromMs, fetchImpl = fetch, toMs = undefined
     // Garmin checks the password only; the user name may be anything.
     headers.Authorization = `Basic ${btoa(`inreach:${env.MAPSHARE_PASSWORD}`)}`;
   }
-  const res = await fetchImpl(feedUrl(env.MAPSHARE_NAME, fromMs, toMs), { headers });
+  const signal = AbortSignal.timeout(PATIENCE);
+  const res = await fetchImpl(feedUrl(env.MAPSHARE_NAME, fromMs, toMs), { headers, signal });
   if (!res.ok) throw new FeedError(res.status);
   const body = await res.text();
   // A sign-in or maintenance page with a 200, or a cut answer, is not «no new

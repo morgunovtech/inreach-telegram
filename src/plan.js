@@ -253,36 +253,37 @@ export function graceMs(env) {
   return (Number.isFinite(n) && n >= 0 ? n : 30) * MINUTE;
 }
 
-// One step of the watch; returns the messages to post to the group.
-export function watchPlan(state, env, now) {
+// One step of the watch; gives the messages to post to the group, one by one:
+// with each of them the plan already knows of that one and not of the next.
+export function* planSteps(state, env, now) {
   const plan = state.plan;
-  if (!plan) return [];
+  if (!plan) return;
   const tz = env.TIME_ZONE || "UTC";
   const lang = langOf(env, state);
   const contact = state.contact;
-  const out = [];
 
   // Points sent before the alert can come after it: a contact newer than the
   // silence counts, unless the next one is overdue already.
   const next = dueAt(plan, contact);
   const late = next !== null && now > next + graceMs(env);
   if (plan.alerted && contact?.time > (plan.silentSince ?? plan.alertedAt) && !late) {
-    out.push({ text: formatBack(plan, contact, plan.alertedAt, tz, lang), silent: false, log: "plan: contact is back" });
+    const text = formatBack(plan, contact, plan.alertedAt, tz, lang);
     plan.alerted = false;
     plan.silentSince = null;
+    yield { text, silent: false, log: "plan: contact is back" };
   }
   const due = dueAt(plan, contact);
   if (!plan.alerted && due !== null && now > due + graceMs(env)) {
-    out.push({ text: formatSilence(plan, contact, due, tz, lang, env), silent: false, alarm: "plan", log: "plan: silence alert" });
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
+    state.place = { lat: contact?.lat ?? null, lon: contact?.lon ?? null };
+    yield { text: formatSilence(plan, contact, due, tz, lang, env), silent: false, alarm: "plan", log: "plan: silence alert" };
   }
   if (!plan.deadlineAlerted && now > plan.deadline + graceMs(env)) {
-    out.push({ text: formatDeadline(plan, contact, tz, lang, env), silent: false, alarm: "deadline", log: "plan: deadline alert" });
     plan.deadlineAlerted = true;
+    yield { text: formatDeadline(plan, contact, tz, lang, env), silent: false, alarm: "deadline", log: "plan: deadline alert" };
   }
   // A plan nobody closed ends a week after its deadline, quietly.
   if (now > plan.deadline + 7 * 24 * HOUR) state.plan = null;
-  return out;
 }

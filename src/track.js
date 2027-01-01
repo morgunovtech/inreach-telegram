@@ -131,6 +131,7 @@ export function watchTrack(state, env, now, planBack = false) {
   }
   s.alerted = "silence";
   s.quietSince = heard;
+  state.place = placeOf(state);
   const text = [
     t(lang, "trackSilence", time(heard)),
     t(lang, "trackSilenceWhy", formatDuration(quiet, lang)),
@@ -139,4 +140,25 @@ export function watchTrack(state, env, now, planBack = false) {
     t(lang, "notSos"),
   ].join("\n");
   return [{ text, silent: false, alarm: "track", log: "track: silence alert" }];
+}
+
+// An alarm gives the last place known then. A point sent after it can come later
+// and still be too old to end the alarm: whoever calls the rescuers needs the
+// newer place, unless it is the same one. state.place: what the group was told.
+const MOVED = 0.002; // about 200 m
+export const placeOf = ({ contact: c }) => ({ lat: c?.lat ?? null, lon: c?.lon ?? null });
+
+export function watchPlace(state, env) {
+  if (!state.plan?.alerted && state.tracking?.alerted !== "silence") {
+    delete state.place;
+    return [];
+  }
+  const now = placeOf(state);
+  const told = (state.place ??= now);
+  const near = (key) => told[key] !== null && Math.abs(now[key] - told[key]) < MOVED;
+  if (now.lat === null || (near("lat") && near("lon"))) return [];
+  state.place = now;
+  const lang = langOf(env, state);
+  const text = `${t(lang, "newerPlace")}\n${lastPlace(state.contact, env.TIME_ZONE || "UTC", lang)}`;
+  return [{ text, silent: false, log: "alarm: a newer place" }];
 }

@@ -9,6 +9,7 @@
 // takes them again (as TofsDevOps does). The KV key `watchdog`, only while it
 // does not:
 //   since, last — the first and the latest report it did not take in a row
+//   tried       — when the bot last tried to tell the owner
 //   told        — the owner knows
 // A key of its own: KV takes one write a second to a key, and the run has just
 // written the state.
@@ -25,6 +26,7 @@ const DEAF_AFTER = 30 * MINUTE;
 // Reports are 5 minutes apart. After a longer pause (the bot itself held them
 // back) a failure is a new one.
 const IN_A_ROW = 12 * MINUTE;
+const AGAIN = 60 * MINUTE;
 
 // Called at the end of a run that read the bot's updates, sent the alarms and
 // reminders it had to send and saved its state. One thing is left that would
@@ -57,27 +59,27 @@ export async function reportAlive(state, env, now, fetchImpl) {
 async function note(why, deaf, state, env, now, fetchImpl) {
   const lang = langOf(env, state);
   if (!why) {
-    if (deaf?.told) await tellOnce(state, env, t(lang, "watchdogHears"), deaf, null, fetchImpl);
+    if (deaf?.told) await tell(state, env, t(lang, "watchdogHears"), deaf, null, now, fetchImpl);
     else if (deaf) await save(env.STATE, null);
     return;
   }
   if (deaf?.told) return;
-  const since = deaf && now - deaf.last <= IN_A_ROW ? deaf.since : now;
-  const next = { since, last: now };
-  if (now - since < DEAF_AFTER) return save(env.STATE, next);
+  const since = deaf && (deaf.tried || now - deaf.last <= IN_A_ROW) ? deaf.since : now;
+  if (now - since < DEAF_AFTER) return save(env.STATE, { since, last: now });
   const text = t(lang, "watchdogDeaf", formatDuration(now - since, lang));
-  await tellOnce(state, env, text, next, { ...next, told: true }, fetchImpl);
+  await tell(state, env, text, { since, tried: deaf?.tried }, { since, told: true }, now, fetchImpl);
 }
 
 const save = (kv, value) => (value ? kv.put(WATCHDOG_KEY, JSON.stringify(value)) : kv.delete(WATCHDOG_KEY));
 
-// Saved first: with KV's daily limit used up, a message that could not be
-// remembered would come every 5 minutes.
-async function tellOnce(state, env, text, before, after, fetchImpl) {
-  await save(env.STATE, after);
-  if (await tellOwner(state, env, text, fetchImpl)) return;
+// The attempt is saved first: with KV's daily limit used up, a message that
+// could not be remembered would come every 5 minutes. Not sent: again in an hour.
+async function tell(state, env, text, value, after, now, fetchImpl) {
+  if (value.tried && now - value.tried < AGAIN) return;
+  await save(env.STATE, { ...value, tried: now });
+  if (!(await tellOwner(state, env, text, fetchImpl))) return;
   await new Promise((resolve) => setTimeout(resolve, 1100)); // one write a second
-  await save(env.STATE, before);
+  await save(env.STATE, after);
 }
 
 // Undefined: the report was taken; else why not. A 200 is not enough:
@@ -88,8 +90,9 @@ async function ping(url, fetchImpl) {
   try {
     const res = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(PATIENCE) });
     if (!res.ok) return res.status;
-    if (/html/i.test(res.headers.get("content-type") || "")) return "a web page";
     const text = await res.text();
+    // By the text, not by its type alone: some services call a bare «OK» html.
+    if (/html/i.test(res.headers.get("content-type") || "") && /<[a-z!]/i.test(text)) return "a web page";
     if (/not found/i.test(text)) return "no such check";
     return url.startsWith("https://hc-ping.com/") && !/^OK/.test(text) ? "not «OK»" : undefined;
   } catch (err) {
