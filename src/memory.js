@@ -50,19 +50,23 @@ export async function withState(kv, now, work) {
     const state = parse(before);
     const start = JSON.stringify(state);
     await work(state);
-    if (memory.busy !== run) throw new Error("cron: another run took over, nothing is saved");
+    stillOurs(memory, run);
     const text = JSON.stringify(state);
     if (text === start && !memory.unsaved) return;
     memory.older.push(...[...new Set([raw, before])].map((old) => ({ text: old, at: now })));
     memory.older = memory.older.filter((o) => o.text !== text);
     memory.text = text;
-    await save(kv, text, memory);
+    await save(kv, text, memory, run);
   } finally {
     if (memory.busy === run) memory.busy = undefined;
   }
 }
 
-async function save(kv, text, memory) {
+function stillOurs(memory, run) {
+  if (memory.busy !== run) throw new Error("cron: another run took over, nothing is saved");
+}
+
+async function save(kv, text, memory, run) {
   try {
     await kv.put(STATE_KEY, text);
   } catch (err) {
@@ -72,6 +76,7 @@ async function save(kv, text, memory) {
     memory.unsaved = true;
     if (!again) throw err;
     await new Promise((resolve) => setTimeout(resolve, 1100));
+    stillOurs(memory, run);
     await kv.put(STATE_KEY, text);
   }
   memory.unsaved = false;

@@ -153,7 +153,7 @@ It does not see two things: that Garmin's mail has stopped reaching the Worker, 
 - KV can refuse a write (the free plan takes 1000 a day) or answer with a value of a minute ago. The Worker remembers what it saved last and goes on from there, so the group does not hear one alarm every minute. This lives in the memory of the running copy: if Cloudflare starts a new one while KV still refuses, an alarm can be repeated.
 - Two runs at once would do everything twice. In one copy of the Worker the second one does nothing; two copies at the same minute are still possible, and rare.
 - One request waits at most 20 seconds for Garmin and 30 for Telegram. A run that still hangs for more than 5 minutes is taken over by the next one and saves nothing after that; what it has sent can then be sent again.
-- At the turn of the month an empty feed does not wipe the old month: the points counted so far stand.
+- At the turn of the month an empty feed does not wipe the old month. It is closed when the feed has points again, or after two days with the points counted so far.
 
 ## The language
 

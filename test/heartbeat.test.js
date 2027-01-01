@@ -192,23 +192,27 @@ test("the owner cannot be written to for a day: KV is hardly written", async () 
   assert.deepEqual(told(w).filter((x) => x === t("ru", "watchdogHears")), [], "he never heard that it was deaf");
 });
 
-test("the message failed and so did KV: the owner still hears of it later", async () => {
+test("the message failed, and an hour later KV did: the owner still hears of it, once", async () => {
   const w = world();
   w.ping = 502;
   await every5(w, 0, 25);
   w.fail = (url, init) => url.endsWith("/sendMessage") && init.body.includes("Сторож") && 502;
-  const { put } = w.kv;
-  let first = true;
-  w.kv.put = async (key, ...rest) => {
-    if (key === "watchdog" && !first) throw new Error("KV put() limit exceeded for the day.");
-    if (key === "watchdog") first = false;
-    return put.call(w.kv, key, ...rest);
-  };
   await w.run(T0 + 30 * MIN);
-  w.kv.put = put;
   w.fail = undefined;
-  await every5(w, 35, 120);
-  assert.equal(told(w).length, 1);
+  const { put } = w.kv;
+  let refused = 0;
+  w.kv.put = async (key, ...rest) => {
+    if (key !== "watchdog") return put.call(w.kv, key, ...rest);
+    refused++;
+    throw new Error("KV put() limit exceeded for the day.");
+  };
+  const before = told(w).length;
+  await every5(w, 35, 95);
+  assert.ok(refused > 0);
+  assert.equal(told(w).length, before, "a message that cannot be remembered is not sent");
+  w.kv.put = put;
+  await every5(w, 100, 200);
+  assert.equal(told(w).length, before + 1);
 });
 
 test("a watchdog that calls its bare «OK» html is no page", async () => {

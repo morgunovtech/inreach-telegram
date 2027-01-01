@@ -268,15 +268,64 @@ test("not back in time: a late point sent before that alert is passed on, a new 
   assert.equal(w.group().length, 2);
 });
 
-test("an empty feed at the end of the month does not wipe that month's points", async () => {
+test("an empty feed at the turn of the month: the old month waits for the points sent meanwhile", async () => {
   const w = setup(ON);
   const jan = Date.UTC(2027, 0, 1);
-  w.feed = [point("1", jan - 2 * HOUR), point("2", jan - HOUR)];
-  await w.run(jan - 5 * MIN);
+  w.feed = [point("1", jan - 4 * HOUR), point("2", jan - 3 * HOUR)];
+  await w.run(jan - 2 * HOUR);
   w.feed = [];
   await w.run(jan + 5 * MIN);
+  assert.equal(w.state().month, "2026-12");
+  assert.equal(w.state().feedDownSince, jan + 5 * MIN);
+  w.feed = [point("1", jan - 4 * HOUR), point("2", jan - 3 * HOUR), point("3", jan - HOUR)];
+  await w.run(jan + 10 * MIN);
+  assert.equal(w.state().month, "2027-01");
+  assert.match(logs.join("\n"), /2026-12 closed: track 3,/);
+});
+
+test("the map's history was cleared: the old month closes two days later with what was counted", async () => {
+  const w = setup(ON);
+  const jan = Date.UTC(2027, 0, 1);
+  w.feed = [point("1", jan - 4 * HOUR), point("2", jan - 3 * HOUR)];
+  await w.run(jan - 2 * HOUR);
+  w.feed = [];
+  await w.run(jan + 46 * HOUR);
   assert.equal(w.state().month, "2027-01");
   assert.match(logs.join("\n"), /2026-12 closed: track 2,/);
+});
+
+test("another run takes over while a refused write waits for its second try: nothing is saved over it", async () => {
+  const w = setup(ON);
+  w.feed = [point("1", T0)];
+  const { put } = w.kv;
+  const real = Date.now;
+  let other;
+  w.kv.put = (...args) => {
+    w.kv.put = put;
+    Date.now = () => real() + 6 * MIN;
+    w.says(PLAN_TEXT);
+    other = w.run(T0 + 6 * MIN);
+    return limit(...args);
+  };
+  try {
+    await assert.rejects(w.run(T0), /took over/);
+    await other;
+  } finally {
+    Date.now = real;
+  }
+  assert.equal(w.state().plan?.route, "Чимган");
+});
+
+test("an alarm with a newer place that Telegram refused: the group still gets that place", async () => {
+  const w = setup({ ...ON, plan: plan({ every: null, deadline: T0 + 2 * HOUR }) });
+  w.feed = [point("1", T0)];
+  await w.run(T0);
+  await w.run(T0 + 2 * HOUR + 35 * MIN);
+  w.feed.push(point("2", T0 + HOUR, { lat: "41.6", lon: "69.3" }));
+  w.wrap = async () => new Response(JSON.stringify({ ok: false, description: "Bad Gateway" }), { status: 502 });
+  await w.run(T0 + 6 * HOUR);
+  assert.notEqual(w.state().tracking.alerted, "silence");
+  assert.equal(w.state().place.lat, 41.5);
 });
 
 test("a run that hung so long that another took over saves nothing over it", async (c) => {

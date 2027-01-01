@@ -75,6 +75,12 @@ async function step(state, env, now, fetchImpl) {
   return feedDue && healthy;
 }
 
+// Points do not leave the map: an empty answer while the last one must still be
+// in it is an outage. The alarm would take it for the device's silence.
+function notGone(events, state, now) {
+  if (!events.length && state.seen > now - WINDOW) throw new Error("feed: HTTP 200, but the points are gone");
+}
+
 async function readFeed(state, env, now, fetchImpl) {
   const p = prices(env);
   const month = monthKey(now);
@@ -89,6 +95,7 @@ async function readFeed(state, env, now, fetchImpl) {
       let old;
       try {
         old = await fetchFeed(env, prevStart, fetchImpl, start);
+        notGone(old, state, now);
       } catch (err) {
         console.log(err.message);
         state.feedDownSince ??= now;
@@ -96,7 +103,7 @@ async function readFeed(state, env, now, fetchImpl) {
       }
       const ids = {};
       for (const e of old) if (e.time >= prevStart && e.time < start) ids[e.id] = kindOf(e, texts);
-      // Nothing at all, though there were points: what was counted so far stands.
+      // Still nothing: the map's history was cleared, and what was counted stands.
       const c = { ...count(old.length ? ids : state.ids || {}), ...(await readMail(env.STATE, prevStart)) };
       state.prev = { month: state.month, over: compute(c, p).over };
       console.log(`feed: ${state.month} closed: track ${c.track}, message ${c.message}, checkin ${c.checkin}`);
@@ -114,9 +121,7 @@ async function readFeed(state, env, now, fetchImpl) {
   let events;
   try {
     events = await fetchFeed(env, full ? Math.min(start, since) : since, fetchImpl);
-    // Points do not leave the map: an empty answer while the last one must still
-    // be in it is an outage. The alarm would take it for the device's silence.
-    if (!events.length && state.seen > now - WINDOW) throw new Error("feed: HTTP 200, but the points are gone");
+    notGone(events, state, now);
     // A wrong clock must not put the alarm off.
     events = events.filter((e) => e.time <= now + AHEAD);
     state.feedDownSince = null;
@@ -198,17 +203,21 @@ async function postWatch(state, env, now, fetchImpl) {
 // Posts what a watch has to say. Not sent: the watch's state is put back to where
 // it was after the last message that went out, and it tries again next minute.
 async function postAll(state, key, watch, env, now, fetchImpl) {
-  let snapshot = JSON.stringify(state[key] ?? null);
+  // … and with it the place the group was told.
+  const kept = () => JSON.stringify([state[key] ?? null, state.place]);
+  let snapshot = kept();
   for (const m of watch()) {
     try {
       const kind = key === "sos" ? "trip" : "note";
       if (m.alarm) await postAlarm(state, env, m, now, kind, fetchImpl);
       else await toGroup(state, env, m.text, { silent: m.silent, now, kind }, fetchImpl);
       console.log(m.log);
-      snapshot = JSON.stringify(state[key] ?? null);
+      snapshot = kept();
     } catch (err) {
       console.log(`${m.log} failed (${err.message})`);
-      state[key] = JSON.parse(snapshot);
+      const [was, place] = JSON.parse(snapshot);
+      state[key] = was;
+      state.place = place ?? undefined;
       return false;
     }
   }
