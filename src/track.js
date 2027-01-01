@@ -10,7 +10,7 @@
 
 import { byId, isToggle, trackingState } from "./feed.js";
 import { langOf, t } from "./i18n.js";
-import { formatDuration, graceMs, lastPlace, rescueLines } from "./plan.js";
+import { formatDuration, graceMs, lastPlace, placeOf, rescueLines } from "./plan.js";
 import { esc, formatTime } from "./telegram.js";
 
 const MINUTE = 60_000;
@@ -131,6 +131,7 @@ export function watchTrack(state, env, now, planBack = false) {
   }
   s.alerted = "silence";
   s.quietSince = heard;
+  state.place = placeOf(state);
   const text = [
     t(lang, "trackSilence", time(heard)),
     t(lang, "trackSilenceWhy", formatDuration(quiet, lang)),
@@ -139,4 +140,28 @@ export function watchTrack(state, env, now, planBack = false) {
     t(lang, "notSos"),
   ].join("\n");
   return [{ text, silent: false, alarm: "track", log: "track: silence alert" }];
+}
+
+// An alarm gives the last place known then. A point sent after it can come later
+// and still be too old to end the alarm: whoever calls the rescuers needs the
+// newer place, unless it is the same one. state.place: what the group was told.
+// After «not back in time» the device may well go on sending: the map shows
+// that, and only a point sent before that alert is passed on.
+const MOVED = 0.002; // about 200 m
+
+export function watchPlace(state, env) {
+  const silent = Boolean(state.plan?.alerted || state.tracking?.alerted === "silence");
+  if (!silent && !state.plan?.deadlineAlerted) {
+    delete state.place;
+    return [];
+  }
+  const now = placeOf(state);
+  const told = (state.place ??= now);
+  const near = (key) => told[key] !== null && Math.abs(now[key] - told[key]) < MOVED;
+  if (now.lat === null || (near("lat") && near("lon"))) return [];
+  if (!silent && !(state.contact.placeTime <= state.plan.deadlineAt)) return [];
+  state.place = now;
+  const lang = langOf(env, state);
+  const text = `${t(lang, silent ? "newerPlace" : "newerPlaceLate")}\n${lastPlace(state.contact, env.TIME_ZONE || "UTC", lang)}`;
+  return [{ text, silent: false, log: "alarm: a newer place" }];
 }

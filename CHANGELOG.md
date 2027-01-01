@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.2 — 2027-01-02
+
+The small mistakes found by playing whole trips, all at once.
+
+- After a trip one message is left, not two: «is back» goes at the clean-up, because the pinned post says the same. When the next trip starts, that post goes too, and the map is the one thing pinned.
+- After an alarm, a late point with a newer place (over 200 m away) is passed on to the group at once. Before, the group kept the older place.
+- KV that refuses a write or answers with an old value no longer makes the bot repeat an alarm every minute. Two runs at once no longer do everything twice. A slow answer from Garmin can no longer erase a plan: the bot waits 20 seconds at most for one request.
+- An empty feed right after points is taken for an outage, not for the device's silence, and at the turn of the month it does not wipe the old month's points. A point dated in the future no longer puts the alarm off.
+- A plan that Telegram did not let into the group is not armed, and the owner is told. Before, it was armed silently.
+- The plan's example says «every 9 h», not «every 2 h»: at rest the device sends a point about every 4 hours, so the old example gave false alarms in camp.
+- When two alerts are due at once and the second one fails, the first is not repeated.
+- The watchdog: a message that did not reach the owner is tried again in an hour instead of every 5 minutes, and is not lost when KV fails too. A service that answers a bare «OK» as `text/html` counts as working.
+
 ## 1.7.1 — 2027-01-01
 
 - The bot now sees when the watchdog does not take its reports: a check deleted at healthchecks.io answers `200` «OK (not found)», which 1.7.0 took for a yes. A web page, a redirect or an address without `https://` is no longer taken for a working watchdog either. After half an hour the owner gets one message, and one more when it works again.

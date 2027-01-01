@@ -64,6 +64,7 @@ async function toGroup(state, env, text, { silent, now, kind }, fetchImpl) {
     fetchImpl,
   );
   noteSent(state, sent.message_id, now, kind);
+  return sent.message_id;
 }
 
 export function ownerId(env, state) {
@@ -119,7 +120,20 @@ export async function pollUpdates(state, env, now, fetchImpl) {
       console.log(`bot: answer failed (${err.message})`);
     }
   }
+  await tellRefused(state, env, now, fetchImpl);
   return true;
+}
+
+// The owner believes that the plan is on. A day of tries is enough.
+async function tellRefused(state, env, now, fetchImpl) {
+  if (!state.refusedAt) return;
+  const lang = langOf(env, state);
+  try {
+    if (now - state.refusedAt < 24 * 60 * 60_000) await reply(env, Number(ownerId(env, state)), t(lang, "planNotSent"), lang, fetchImpl);
+    delete state.refusedAt;
+  } catch (err) {
+    console.log(`plan: the owner does not know yet that it is refused (${err.message})`);
+  }
 }
 
 async function handle(state, env, now, msg, fetchImpl) {
@@ -137,11 +151,10 @@ async function handle(state, env, now, msg, fetchImpl) {
   const answer = (body) => reply(env, chat, body, lang, fetchImpl);
   const tellBack = async (body) => {
     try {
-      await toGroup(state, env, body, { silent: true, now, kind: "note" }, fetchImpl);
-      return true;
+      return await toGroup(state, env, body, { silent: true, now, kind: "note" }, fetchImpl);
     } catch (err) {
       console.log(`back: not sent to the group (${err.message})`);
-      return false;
+      return null;
     }
   };
 
@@ -179,13 +192,14 @@ async function handle(state, env, now, msg, fetchImpl) {
     let keys = ["groupBackPlain", "backTold"];
     if (alarmed) keys = ["groupBackTrack", "trackClosedToOwner"];
     if (state.plan) keys = ["groupBack", "closedToOwner"];
-    if (!(await tellBack(t(lang, keys[0], esc(name))))) return answer(t(lang, "backNotSent"));
+    const told = await tellBack(t(lang, keys[0], esc(name)));
+    if (!told) return answer(t(lang, "backNotSent"));
     const armed = Boolean(state.tracking?.on);
     state.plan = null;
     disarm(state, now);
     endAlarms(state);
     // The rest is src/tidy.js.
-    state.tidy = { ...state.tidy, back: { time: now, name } };
+    state.tidy = { ...state.tidy, back: { time: now, name, told } };
     console.log("back: closed by the owner");
     const lines = [t(lang, keys[1]), cleanWhen()];
     if (armed) lines.push(t(lang, "backTrackOn"));
@@ -195,8 +209,18 @@ async function handle(state, env, now, msg, fetchImpl) {
     const { plan, error } = parsePlan(text, now, tz, lang);
     if (error) return answer(`${esc(error)}\n\n${esc(t(lang, "template"))}`);
     plan.name = (msg.from?.first_name || t(lang, "owner")).slice(0, 64);
+    // The group first: a plan nobody has seen would raise an alarm nobody
+    // expects. Refused, the plan before it, if any, stays.
+    try {
+      await toGroup(state, env, formatPlanSet(plan, tz, lang), { silent: false, now, kind: "trip" }, fetchImpl);
+    } catch (err) {
+      console.log(`plan: not sent to the group (${err.message})`);
+      // Telegram may refuse this answer too: it is sent until it goes out.
+      state.refusedAt = now;
+      return;
+    }
+    delete state.refusedAt;
     state.plan = plan;
-    await toGroup(state, env, formatPlanSet(plan, tz, lang), { silent: false, now, kind: "trip" }, fetchImpl);
     console.log("plan: set");
     return answer(`${t(lang, "accepted")}\n\n${formatStatus(plan, state.contact, now, tz, lang)}`);
   }

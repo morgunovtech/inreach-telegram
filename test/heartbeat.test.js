@@ -168,8 +168,59 @@ test("the owner could not be told about the watchdog: tried again", async () => 
   await every5(w, 0, 30);
   assert.deepEqual(told(w), []);
   w.fail = undefined;
-  await every5(w, 35, 60);
-  assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "35 мин")]);
+  await every5(w, 35, 85);
+  assert.deepEqual(told(w), [], "not every 5 minutes: each try is two writes to KV");
+  await every5(w, 90, 200);
+  assert.deepEqual(told(w), [t("ru", "watchdogDeaf", "1 ч 30 мин")]);
+});
+
+test("the owner cannot be written to for a day: KV is hardly written", async () => {
+  const w = world();
+  w.ping = 502;
+  w.fail = (url, init) => url.endsWith("/sendMessage") && JSON.parse(init.body).chat_id !== w.env.TELEGRAM_CHAT_ID && 403;
+  let writes = 0;
+  const { put } = w.kv;
+  w.kv.put = async (key, ...rest) => {
+    if (key === "watchdog") writes++;
+    return put.call(w.kv, key, ...rest);
+  };
+  await every5(w, 0, 24 * 60);
+  assert.ok(writes < 40, String(writes));
+  w.ping = undefined;
+  await every5(w, 24 * 60 + 5, 24 * 60 + 10);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
+  assert.deepEqual(told(w).filter((x) => x === t("ru", "watchdogHears")), [], "he never heard that it was deaf");
+});
+
+test("the message failed, and an hour later KV did: the owner still hears of it, once", async () => {
+  const w = world();
+  w.ping = 502;
+  await every5(w, 0, 25);
+  w.fail = (url, init) => url.endsWith("/sendMessage") && init.body.includes("Сторож") && 502;
+  await w.run(T0 + 30 * MIN);
+  w.fail = undefined;
+  const { put } = w.kv;
+  let refused = 0;
+  w.kv.put = async (key, ...rest) => {
+    if (key !== "watchdog") return put.call(w.kv, key, ...rest);
+    refused++;
+    throw new Error("KV put() limit exceeded for the day.");
+  };
+  const before = told(w).length;
+  await every5(w, 35, 95);
+  assert.ok(refused > 0);
+  assert.equal(told(w).length, before, "a message that cannot be remembered is not sent");
+  w.kv.put = put;
+  await every5(w, 100, 200);
+  assert.equal(told(w).length, before + 1);
+});
+
+test("a watchdog that calls its bare «OK» html is no page", async () => {
+  const w = world();
+  w.ping = new Response("OK", { headers: { "content-type": "text/html" } });
+  await every5(w, 0, 60);
+  assert.deepEqual(told(w), []);
+  assert.equal(w.kv.store.get("watchdog"), undefined);
 });
 
 test("the watchdog was switched off while it took no reports: nothing is left of it", async () => {

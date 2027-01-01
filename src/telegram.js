@@ -7,6 +7,9 @@
 import { t } from "./i18n.js";
 
 const API = "https://api.telegram.org";
+// Long enough for a slow answer: a message given up on may still have gone out,
+// and it is sent again.
+const PATIENCE = 30_000;
 // Direction and formatting marks that make text read backwards (U+202A–202E,
 // U+2066–2069, U+200E/F).
 const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F]/g;
@@ -91,6 +94,7 @@ export async function call(env, method, payload, fetchImpl = fetch) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(PATIENCE),
   });
   let data = {};
   try {
