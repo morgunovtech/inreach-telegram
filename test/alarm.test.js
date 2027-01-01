@@ -187,12 +187,13 @@ test("an alarm that was seen does not keep the next one's reminders going after 
   assert.equal(reminders(w).length, 0);
 });
 
-test("after a day without an answer the reminders stop, the button still works", async () => {
+test("after a day without an answer the reminders stop and the last one goes; the alarm's button still works", async () => {
   const w = await alarmed();
   for (let m = 15; m <= 26 * 60; m += 15) await w.run(ALARM + m * MIN);
   const n = reminders(w).length;
   assert.equal(n, 95);
-  presses(w, reminders(w).at(-1).id);
+  for (const r of reminders(w)) assert.ok(deleted(w).includes(r.id));
+  presses(w, alarms(w)[0].id);
   await w.run(ALARM + 27 * HOUR);
   assert.deepEqual(labels(markups(w).filter((p) => p.message_id === alarms(w)[0].id).at(-1)), [t("ru", "seenBy", "Аня")]);
   assert.equal(reminders(w).length, n);
@@ -212,6 +213,70 @@ test("a reminder Telegram did not take is tried again, and the one before it sta
   await w.run(ALARM + 31 * MIN);
   assert.equal(reminders(w).length, 2);
   assert.ok(deleted(w).includes(first.id));
+});
+
+test("«I'm back» ends also an SOS that came late, after the trip was over", async () => {
+  const w = await alarmed();
+  w.says(t("ru", "btnBack"), 600);
+  await w.run(ALARM + 1 * MIN);
+  await w.run(ALARM + 12 * MIN); // the group is cleaned
+  w.feed.push(ev("5", ALARM - 10 * MIN, "Emergency initiated from device.", { emergency: "True" }));
+  await w.run(ALARM + 15 * MIN);
+  assert.equal(alarms(w).length, 2);
+  w.says(t("ru", "btnBack"), 601);
+  for (let m = 16; m <= 90; m++) await w.run(ALARM + m * MIN);
+  assert.equal(reminders(w).length, 0);
+});
+
+test("«I'm back» said again ends an SOS the feed no longer shows", async () => {
+  const w = await alarmed();
+  w.says(t("ru", "btnBack"), 600);
+  w.feed.push(
+    ev("5", ALARM - 10 * MIN, "Emergency initiated from device.", { emergency: "True" }),
+    ev("6", ALARM - 5 * MIN, "Text message received."),
+  );
+  await w.run(ALARM + 5 * MIN);
+  assert.equal(alarms(w).length, 2);
+  w.says(t("ru", "btnBack"), 601);
+  for (let m = 6; m <= 90; m++) await w.run(ALARM + m * MIN);
+  assert.equal(reminders(w).length, 0);
+});
+
+test("a name is never cut in the middle of an emoji", async () => {
+  const w = await alarmed();
+  presses(w, alarms(w)[0].id, { name: `${"а".repeat(31)}🏔🏔` });
+  await w.run(ALARM + 1 * MIN);
+  assert.deepEqual(labels(markups(w).at(-1)), [t("ru", "seenBy", `${"а".repeat(31)}🏔`)]);
+});
+
+test("many presses while Telegram takes no edits: one try a run", async () => {
+  const w = await alarmed();
+  const real = w.telegram.impl;
+  let tries = 0;
+  w.wrap = (url, init) => {
+    if (!url.endsWith("/editMessageReplyMarkup")) return real(url, init);
+    tries++;
+    return Promise.resolve(new Response('{"ok":false}', { status: 429 }));
+  };
+  for (let i = 0; i < 60; i++) presses(w, alarms(w)[0].id);
+  await w.run(ALARM + 1 * MIN);
+  assert.equal(tries, 1);
+});
+
+test("the name could not be shown and nobody presses again: the button says that it was seen", async () => {
+  const w = await alarmed();
+  const [alarm] = alarms(w);
+  const real = w.telegram.impl;
+  let down = true;
+  w.wrap = (url, init) =>
+    down && url.endsWith("/editMessageReplyMarkup") ? Promise.resolve(new Response('{"ok":false}', { status: 502 })) : real(url, init);
+  presses(w, alarm.id);
+  await w.run(ALARM + 1 * MIN);
+  await w.run(ALARM + 2 * MIN);
+  down = false;
+  await w.run(ALARM + 3 * MIN);
+  assert.deepEqual(labels(markups(w).filter((p) => p.message_id === alarm.id).at(-1)), [t("ru", "seenPlain")]);
+  assert.equal(w.state().ring, undefined);
 });
 
 test("the name could not be shown: the reminders end all the same, and a new press shows it", async () => {

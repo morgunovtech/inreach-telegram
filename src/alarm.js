@@ -9,8 +9,8 @@
 //
 // state.ring, while an alarm's button is open:
 //   alarms — { id, key }: the message, and which alarm it is (isOpen below);
-//            `seen`: pressed, but the name is not on the button yet; `over`: the
-//            alarm has ended, the button is still to be removed
+//            `seen`: when it was pressed, if Telegram did not take the name yet;
+//            `over`: the alarm has ended, the button is still to be removed
 //   since  — when the newest alarm went out
 //   at     — when it or the last reminder did
 //   last   — the reminder's id
@@ -27,7 +27,9 @@ const GIVE_UP = 24 * 60 * MINUTE;
 const SEEN = "seen";
 // A button must carry something; this one is a label.
 const LABEL = "label";
-// An impatient finger must not use up the run's requests.
+const label = (text) => button(text, LABEL);
+// An impatient finger must not use up the run's requests: so many answers, and
+// one edit for each alarm.
 const MAX_ANSWERS = 5;
 
 // 0: an alarm comes once, without a button.
@@ -85,7 +87,7 @@ export async function postAlarm(state, env, m, now, kind, fetchImpl) {
 }
 
 // The presses read in this run.
-export async function readPresses(state, env, presses, fetchImpl) {
+export async function readPresses(state, env, now, presses, fetchImpl) {
   const ours = presses.filter((q) => String(q.message?.chat?.id) === String(env.TELEGRAM_CHAT_ID));
   const lang = langOf(env, state);
   for (const q of ours.slice(0, MAX_ANSWERS)) {
@@ -96,16 +98,16 @@ export async function readPresses(state, env, presses, fetchImpl) {
       // Usually too late for Telegram; the button's new text is the answer.
     }
   }
-  for (const q of ours) {
-    if (q.data !== SEEN || !state.ring) continue;
-    const name = String(q.from?.first_name || "").trim().slice(0, 32) || "✓";
+  for (const a of [...(state.ring?.alarms || [])]) {
     // Ids grow: a press answers the alarms up to that message, and not one that
     // came after it. A reminder is newer than its alarm.
-    for (const a of state.ring.alarms.filter((x) => x.id <= q.message.message_id)) {
-      if (!a.seen) console.log("alarm: seen");
-      a.seen = true;
-      if (await setButton(env, a.id, button(t(lang, "seenBy", name), LABEL), fetchImpl)) forget(state, a);
-    }
+    const q = ours.find((x) => x.data === SEEN && x.message.message_id >= a.id);
+    if (!q) continue;
+    if (!a.seen) console.log("alarm: seen");
+    a.seen = now;
+    // By whole characters: half an emoji is no text for Telegram.
+    const name = [...String(q.from?.first_name || "").trim()].slice(0, 32).join("");
+    if (await setButton(env, a.id, label(name ? t(lang, "seenBy", name) : t(lang, "seenPlain")), fetchImpl)) forget(state, a);
   }
 }
 
@@ -114,25 +116,30 @@ export function endAlarms(state) {
   for (const a of state.ring?.alarms || []) a.over = true;
 }
 
-// Once a run, after the watches.
+// Once a run, after the watches. False: the group did not get a reminder.
 export async function remind(state, env, now, fetchImpl) {
-  if (!state.ring) return;
+  if (!state.ring) return true;
+  const lang = langOf(env, state);
   for (const a of [...state.ring.alarms]) {
-    if (!a.over && isOpen[a.key]?.(state)) continue;
-    a.over = true;
-    if (await setButton(env, a.id, { inline_keyboard: [] }, fetchImpl)) forget(state, a);
+    a.over ||= !isOpen[a.key]?.(state);
+    // Telegram did not take the name a run ago, and the name was not kept.
+    const late = a.seen < now;
+    if (!a.over && !late) continue;
+    const markup = a.seen ? label(t(lang, "seenPlain")) : { inline_keyboard: [] };
+    if (await setButton(env, a.id, markup, fetchImpl)) forget(state, a);
   }
   const ring = state.ring;
   const waiting = ring.alarms.filter((a) => !a.seen && !a.over);
-  if (!waiting.length) {
+  const every = repeatMs(env);
+  const tired = !every || now - ring.since >= GIVE_UP;
+  if (!waiting.length || tired) {
+    // Not left behind: it would soon be too old for Telegram to delete.
     if (ring.last) deleteSent(state, [ring.last]);
     delete ring.last;
     if (!ring.alarms.length) delete state.ring;
-    return;
+    return true;
   }
-  const every = repeatMs(env);
-  if (!every || now - ring.at < every || now - ring.since >= GIVE_UP) return;
-  const lang = langOf(env, state);
+  if (now - ring.at < every) return true;
   try {
     const id = await post(
       state,
@@ -150,8 +157,10 @@ export async function remind(state, env, now, fetchImpl) {
     ring.last = id;
     ring.at = now;
     console.log("alarm: reminder");
+    return true;
   } catch (err) {
     console.log(`alarm: reminder failed (${err.message})`);
+    return false;
   }
 }
 

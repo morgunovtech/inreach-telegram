@@ -10,12 +10,18 @@ const URL_ = "https://watch.example/api/heartbeat/made-up-token/inreach";
 function world(o = {}) {
   const w = setup({ tracking: { on: true, time: T0 }, env: { HEARTBEAT_URL: URL_ }, ...o });
   w.pings = [];
+  w.chat = { permissions: { can_send_messages: true } };
+  w.member = { status: "member" };
   const inner = w.impl;
   w.impl = async (url, init) => {
     if (url.startsWith("https://watch.example/")) {
       w.pings.push({ url, method: init?.method || "GET" });
       if (w.ping instanceof Error) throw w.ping;
       return new Response("", { status: w.ping || 200 });
+    }
+    if (url.endsWith("/getChat") || url.endsWith("/getChatMember")) {
+      const asked = url.endsWith("/getChat") ? w.chat : w.member;
+      if (!w.fail?.(url, init)) return new Response(JSON.stringify({ ok: true, result: asked }), { status: 200 });
     }
     const failed = w.fail?.(url, init);
     if (failed) return new Response(JSON.stringify({ ok: false, description: "Forbidden" }), { status: failed });
@@ -51,6 +57,34 @@ test("the bot is no longer in the group: no report", async () => {
   w.fail = (url) => url.endsWith("/getChat") && 403;
   await w.run(T0);
   assert.deepEqual(w.pings, []);
+});
+
+test("the bot is in the group but may not write there: no report", async () => {
+  const muted = { permissions: { can_send_messages: false } };
+  for (const [chat, member, pings] of [
+    [{}, { status: "left" }, 0],
+    [{}, { status: "kicked" }, 0],
+    [{}, { status: "restricted", can_send_messages: false }, 0],
+    [{}, { status: "restricted", can_send_messages: true }, 1],
+    [muted, { status: "member" }, 0],
+    [muted, { status: "administrator" }, 1],
+    [{}, { status: "member" }, 1],
+  ]) {
+    const w = world();
+    Object.assign(w, { chat, member });
+    await w.run(T0);
+    assert.equal(w.pings.length, pings, JSON.stringify([chat, member]));
+  }
+});
+
+test("a reminder the group did not get: no report", async () => {
+  const w = world();
+  await w.run(T0);
+  await w.run(T0 + 5 * HOUR);
+  assert.equal(w.pings.length, 2);
+  w.fail = (url, init) => url.endsWith("/sendMessage") && init.body.includes("🔔") && 403;
+  await w.run(T0 + 5 * HOUR + 15 * MIN);
+  assert.equal(w.pings.length, 2);
 });
 
 test("an alarm the group did not get: no report", async () => {

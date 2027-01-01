@@ -67,14 +67,15 @@ export async function runCron(env, now = Date.now(), fetchImpl = fetch) {
   healthy = (await postAll(state, "sos", () => watchSos(state, env), env, now, fetchImpl)) && healthy;
   await updateLive(state, events, env, now, fetchImpl);
   healthy = (await postWatch(state, env, now, fetchImpl)) && healthy;
-  await remind(state, env, now, fetchImpl);
+  healthy = (await remind(state, env, now, fetchImpl)) && healthy;
   await tellFeedDown(state, env, now, fetchImpl);
   // Before the estimate: a state saved before 1.6.0 is moved over there.
   await tidyUp(state, env, now, feedDue, fetchImpl);
   if (feedDue) await updateEstimate(state, env, fetchImpl);
 
   if (JSON.stringify(state) !== before) await env.STATE.put(STATE_KEY, JSON.stringify(state));
-  // Last of all: a run that failed anywhere above says nothing.
+  // Last of all, after the state is saved. Not healthy: Telegram gave no updates,
+  // or did not take an alarm or a reminder.
   if (feedDue && healthy) await reportAlive(env, fetchImpl);
 }
 

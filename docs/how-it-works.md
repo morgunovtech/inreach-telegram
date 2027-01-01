@@ -127,10 +127,10 @@ If nobody has pressed «✅ I'm back» by the return time (plus the same grace),
 
 ## The reminders
 
-One notification at night is easily slept through. So every loud alarm (the track's, the two of a plan, an SOS) has a button, «👁 I see it», and while nobody has pressed it, the group gets a loud reminder every `ALARM_REPEAT_MIN` (15; `0` turns the button and the reminders off) minutes, for 24 hours.
+One notification at night is easily slept through. So every loud alarm (the track's, the two of a plan, an SOS) has a button, «👁 I see it», and while nobody has pressed it, the group gets a loud reminder every `ALARM_REPEAT_MIN` (15; `0` turns the button and the reminders off) minutes, for 24 hours. After that the last reminder goes, and the button on the alarm stays.
 
 - There is one reminder at a time: the new one answers the alarm, and the one before it is deleted.
-- Anybody in the group may press, on the alarm or on the reminder. The reminder goes, and the button turns into the name of whoever pressed, so the others know who has taken it. The bot reads presses once a minute: the name appears within a minute, and Telegram's own spinner may run out before that. The name stays in the group: it is neither stored nor logged.
+- Anybody in the group may press, on the alarm or on the reminder. The reminder goes, and the button turns into the name of whoever pressed, so the others know who has taken it. The bot reads presses once a minute: the name appears within a minute, and Telegram's own spinner may run out before that. The name stays in the group: it is neither stored nor logged, so if Telegram does not take it at once, the button says only that the alarm was seen.
 - A press answers the alarms up to that message. An alarm that comes later starts its own reminders.
 - The reminders also end when the alarm does: a signal came, tracking was turned off, the SOS was cancelled, or the owner pressed «✅ I'm back».
 - What is not an alarm (contact is back, the feed is down, an SOS that is over) comes once, without a button.
@@ -138,7 +138,7 @@ One notification at night is easily slept through. So every loud alarm (the trac
 
 ## The watchdog
 
-A broken bot looks like a quiet trip. With the secret `HEARTBEAT_URL` set, the Worker sends an empty GET to that address every 5 minutes, and the service behind it ([healthchecks.io](https://healthchecks.io), or a bot that takes heartbeats) writes to the owner when the requests stop. It is sent at the end of a run only if, in that run, Telegram gave the bot its updates, the group got every alarm there was to send, the bot is still in the group, and the state was saved. A Worker that no longer runs, a revoked token, a bot removed from the group and a used-up KV limit all look the same from there: silence.
+A broken bot looks like a quiet trip. With the secret `HEARTBEAT_URL` set, the Worker sends an empty GET to that address every 5 minutes, and the service behind it ([healthchecks.io](https://healthchecks.io), or a bot that takes heartbeats) writes to the owner when the requests stop. It is sent at the end of a run only if, in that run, Telegram gave the bot its updates, the group got every alarm and reminder there was to send, the bot may still write in the group, and the state was saved. A Worker that no longer runs, a revoked token, a bot removed or muted in the group and a used-up KV limit all look the same from there: silence.
 
 It does not see two things: that Garmin's mail has stopped reaching the Worker, and that Garmin's feed does not answer. The second has [its own messages](#the-tracks-alarm). And it writes to the owner, who may be out of reach on a trip: the group does not learn of it.
 

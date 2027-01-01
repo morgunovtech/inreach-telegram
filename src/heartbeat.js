@@ -8,14 +8,17 @@ import { call } from "./telegram.js";
 
 const PATIENCE = 10_000;
 
-// Called at the end of a run that read the bot's updates, sent what it had to
-// send and saved its state. One thing is left that would stay silent until the
-// next alarm: the bot is no longer in the group.
+// Called at the end of a run that read the bot's updates, sent the alarms and
+// reminders it had to send and saved its state. One thing is left that would
+// stay silent until the next alarm: the bot may no longer write in the group.
 export async function reportAlive(env, fetchImpl) {
   const url = String(env.HEARTBEAT_URL || "").trim();
   if (!url.startsWith("https://")) return;
   try {
-    await call(env, "getChat", { chat_id: env.TELEGRAM_CHAT_ID }, fetchImpl);
+    if (!(await mayWrite(env, fetchImpl))) {
+      console.log("heartbeat: held back, the bot may not write in the group");
+      return;
+    }
   } catch (err) {
     console.log(`heartbeat: held back, the group does not answer (${err.message})`);
     return;
@@ -26,4 +29,17 @@ export async function reportAlive(env, fetchImpl) {
   } catch (err) {
     console.log(`heartbeat: failed (${err.name})`);
   }
+}
+
+async function mayWrite(env, fetchImpl) {
+  const chat_id = env.TELEGRAM_CHAT_ID;
+  // The token begins with the bot's own id.
+  const user_id = Number(env.TELEGRAM_BOT_TOKEN.split(":")[0]);
+  const me = await call(env, "getChatMember", { chat_id, user_id }, fetchImpl);
+  if (me.status === "restricted") return me.can_send_messages !== false;
+  if (me.status === "member") {
+    const chat = await call(env, "getChat", { chat_id }, fetchImpl);
+    return chat.permissions?.can_send_messages !== false;
+  }
+  return me.status !== "left" && me.status !== "kicked";
 }

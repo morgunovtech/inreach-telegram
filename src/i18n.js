@@ -122,6 +122,7 @@ const ru = {
   alarmSeen: (every) => `Кто взялся звонить, нажмите «👁 Вижу»: здесь появится имя. Пока никто не нажал, буду напоминать каждые ${every}.`,
   alarmAgain: "🔔 <b>На тревогу никто не ответил.</b>\nОткройте сообщение с 🔴 и сделайте, что в нём написано. Кто взялся, нажмите «👁 Вижу», и я перестану напоминать.",
   seenBy: (name) => `👁 Тревогу видит: ${name}`,
+  seenPlain: "👁 Тревогу уже видят",
   seenToast: "Принято. Больше не напоминаю.",
 
   // Whom to call, and the words for the rescuers.
@@ -282,6 +283,7 @@ const en = {
   alarmSeen: (every) => `Whoever takes the call, press “👁 I see it”: your name will show here. Until somebody does, I will remind you every ${every}.`,
   alarmAgain: "🔔 <b>Nobody has answered the alarm.</b>\nOpen the message with 🔴 and do what it says. Whoever takes it, press “👁 I see it” and I will stop reminding.",
   seenBy: (name) => `👁 Seen by ${name}`,
+  seenPlain: "👁 Already seen",
   seenToast: "Got it. No more reminders.",
 
   rescueDo: (phone) => `If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,

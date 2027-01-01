@@ -95,7 +95,7 @@ export async function pollUpdates(state, env, now, fetchImpl) {
     return false;
   }
   if (!Array.isArray(updates)) updates = [];
-  await readPresses(state, env, updates.map((u) => u.callback_query).filter(Boolean), fetchImpl);
+  await readPresses(state, env, now, updates.map((u) => u.callback_query).filter(Boolean), fetchImpl);
   for (const u of updates) {
     state.offset = u.update_id + 1;
     const msg = u.message;
@@ -158,16 +158,17 @@ async function handle(state, env, now, msg, fetchImpl) {
       return state.feedDownSince ? t(lang, "backFeedDown") : t(lang, "backClean", BACK_DELAY_MIN);
     };
     if (state.tidy?.back && !state.plan && !alarmed) {
+      endAlarms(state);
       // Said again after an SOS that came later: it settles that one too.
       if (sosHolds(state, now)) {
         state.tidy.back.time = now;
         disarm(state, now);
-        endAlarms(state);
       }
       return answer(cleanWhen());
     }
     if (!state.plan && !alarmed && !hasTrip(state)) {
       disarm(state, now);
+      endAlarms(state);
       return answer(t(lang, "noPlanToClose"));
     }
     // Back home with the track still on, or the device switched off without
