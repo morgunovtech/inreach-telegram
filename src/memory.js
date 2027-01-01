@@ -7,6 +7,7 @@
 //
 // Two runs at once would do everything twice, and the slower one would save an
 // old state over a newer one: while one is at work, the next one does nothing.
+// One that hangs longer than STUCK is taken over, and saves nothing after that.
 
 export const STATE_KEY = "state";
 const MINUTE = 60_000;
@@ -49,6 +50,7 @@ export async function withState(kv, now, work) {
     const state = parse(before);
     const start = JSON.stringify(state);
     await work(state);
+    if (memory.busy !== run) throw new Error("cron: another run took over, nothing is saved");
     const text = JSON.stringify(state);
     if (text === start && !memory.unsaved) return;
     memory.older.push(...[...new Set([raw, before])].map((old) => ({ text: old, at: now })));

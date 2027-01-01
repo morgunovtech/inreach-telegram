@@ -83,7 +83,7 @@ Then the post is written first, and only after that the maps, the alarms, the pl
 - What people wrote is never deleted: the bot deletes only by the ids of its own messages.
 - Telegram lets a bot delete only messages younger than 48 hours. So in a long trip the map is replaced silently by a new one every 30 hours, and old alarms go before they are two days old. A plan, an SOS message and the device's messages stay as long as the trip lasts: on a trip longer than two days the older ones stay for good, unless you delete them by hand.
 - «Is back» goes too: the pinned post says the same, with the time. What came after it stays for up to two days, so that everybody has time to read it.
-- When the next trip's map is pinned, the post goes as well, so the map is the one message of the bot. A post older than two days cannot be deleted: it is unpinned and says that a trip is on.
+- When the next trip's map is pinned, the post goes as well, so the map is the one message of the bot. A post older than two days cannot be deleted: the bot unpins it, and it says that a trip is on.
 - After a clean-up, points older than the end of the trip open no new map.
 
 ## The spending estimate
@@ -114,14 +114,14 @@ It needs no plan. While tracking is on and no signal of any kind (a track point,
 - «Tracking turned off» from the device ends the watch; so does «✅ I'm back», until the next point. After a week of silence the watch ends by itself.
 - With a plan that expects contact more rarely than `TRACK_SILENCE_HOURS`, the alarm waits for the plan's interval plus its grace. A silence the plan's alert has already reported is not reported twice.
 - If Garmin's feed itself has not answered, the bot says quietly that it cannot check, which is not an alarm. An empty feed counts as no answer while the last point must still be in it: points do not leave the map by themselves. (After you clear the map's history the bot says so too, for two days at most.)
-- A point sent after the last known place can come late, when the alarm is out, and still be too old to end it. If it is more than about 200 m from the place in the alarm, the group gets the newer place, once for each.
+- A point sent after the last known place can come late, when the alarm is out, and still be too old to end it. If it is more than about 200 m from the place in the alarm, the group gets the newer place, once for each. After «not back in time» the same goes for points sent before that alert; the later ones only move the map.
 - A false alarm is possible: in a deep gorge, at a long rest when one of the rare points is lost, or when the device is switched off before «tracking turned off» has been sent. Stop tracking first and leave the device on under open sky for a few minutes.
 - With the send interval off no points come, so the alarm does not work then.
 - With no track on, or with `TRACK_SILENCE_HOURS` at `0`, a feed that has not answered for 30 minutes is told to the owner in the private chat, silently, once, and once more when it is back: until then the bot would miss the start of a track.
 
 ## The silence watch
 
-A dead-man's switch for a trip that needs more than the track's alarm. The owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group. If Telegram refuses that post, the plan is not accepted and the owner is told.
+A dead-man's switch for a trip that needs more than the track's alarm. The owner sends the bot, in a private chat, a plan: the route, how often to expect contact (every N hours, or once by a given time), the return time, and what the group should do if the device goes silent. The bot posts the plan to the group. If Telegram refuses that post, the plan is not accepted and the owner is told, as soon as Telegram takes that message.
 
 At rest the device sends a point about every 4 hours, so for a trip with a night out «every 9 h» survives one lost point, and less than 5 hours gives false alarms in camp.
 
@@ -152,7 +152,8 @@ It does not see two things: that Garmin's mail has stopped reaching the Worker, 
 
 - KV can refuse a write (the free plan takes 1000 a day) or answer with a value of a minute ago. The Worker remembers what it saved last and goes on from there, so the group does not hear one alarm every minute. This lives in the memory of the running copy: if Cloudflare starts a new one while KV still refuses, an alarm can be repeated.
 - Two runs at once would do everything twice. In one copy of the Worker the second one does nothing; two copies at the same minute are still possible, and rare.
-- A run waits at most 20 seconds for Garmin and 30 for Telegram.
+- One request waits at most 20 seconds for Garmin and 30 for Telegram. A run that still hangs for more than 5 minutes is taken over by the next one and saves nothing after that; what it has sent can then be sent again.
+- At the turn of the month an empty feed does not wipe the old month: the points counted so far stand.
 
 ## The language
 

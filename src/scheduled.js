@@ -96,7 +96,8 @@ async function readFeed(state, env, now, fetchImpl) {
       }
       const ids = {};
       for (const e of old) if (e.time >= prevStart && e.time < start) ids[e.id] = kindOf(e, texts);
-      const c = { ...count(ids), ...(await readMail(env.STATE, prevStart)) };
+      // Nothing at all, though there were points: what was counted so far stands.
+      const c = { ...count(old.length ? ids : state.ids || {}), ...(await readMail(env.STATE, prevStart)) };
       state.prev = { month: state.month, over: compute(c, p).over };
       console.log(`feed: ${state.month} closed: track ${c.track}, message ${c.message}, checkin ${c.checkin}`);
     }

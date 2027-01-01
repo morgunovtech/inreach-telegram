@@ -172,6 +172,7 @@ const ru = {
   trackSilenceDo: (phone) =>
     `Что делать: позвоните и напишите. Если ответа нет и никто не знает, что всё в порядке, звоните <b>${phone}</b> и прочитайте:`,
   newerPlace: "📍 <b>С прибора дошла более поздняя точка</b>, но сигнала по-прежнему нет. Спасателям называйте это место.",
+  newerPlaceLate: "📍 <b>С прибора дошла более поздняя точка.</b> Спасателям называйте это место.",
   trackBack: (when, silence) => `✅ <b>Сигнал с inReach снова есть</b> — ${when}, тишина длилась ${silence}.`,
   trackBlind: (when) => `⚠️ <b>Не могу проверить трек inReach</b>, последний сигнал — ${when}`,
   trackBlindWhy: "Карта Garmin мне не отвечает, поэтому я не вижу новых точек. О самом приборе это ничего не говорит.",
@@ -333,6 +334,7 @@ const en = {
   trackSilenceDo: (phone) =>
     `What to do: call and write. If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,
   newerPlace: "📍 <b>A later point has come from the device</b>, but there is still no signal. Give the rescuers this place.",
+  newerPlaceLate: "📍 <b>A later point has come from the device.</b> Give the rescuers this place.",
   trackBack: (when, silence) => `✅ <b>The inReach has a signal again</b> — ${when}, after ${silence} of silence.`,
   trackBlind: (when) => `⚠️ <b>I can't check the inReach track</b>, the last signal: ${when}`,
   trackBlindWhy: "Garmin's map does not answer me, so I see no new points. It says nothing about the device itself.",

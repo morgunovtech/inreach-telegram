@@ -230,6 +230,29 @@ test("a new trip days later: the post, too old to delete, is unpinned and says t
   assert.match(rest(w), /Поход идёт/);
 });
 
+test("a post from before 1.7.2, its age unknown: forgotten only when Telegram did delete it", async () => {
+  for (const refused of [false, true]) {
+    const w = world();
+    await trip(w);
+    w.says("✅ Вернулся");
+    await w.run(T0 + HOUR);
+    await w.run(T0 + HOUR + 10 * MIN);
+    const s = w.state();
+    const post = s.tidy.post.id;
+    delete s.tidy.post.time;
+    w.kv.store.set(STATE_KEY, JSON.stringify(s));
+    w.wrap = async (url, init) =>
+      refused && /deleteMessages?$/.test(url) && init.body.includes(String(post))
+        ? new Response(JSON.stringify({ ok: false, description: "message can't be deleted" }), { status: 400 })
+        : w.telegram.impl(url, init);
+    w.feed.push(point("3", T0 + 10 * HOUR, { lat: "41.7" }));
+    await w.run(T0 + 10 * HOUR);
+    await w.run(T0 + 10 * HOUR + MIN);
+    assert.equal(w.state().tidy.post?.id, refused ? post : undefined);
+    if (refused) assert.equal(w.state().tidy.post.pinned, false);
+  }
+});
+
 test("«I'm back» with the track on closes the map; a point sent before it opens nothing", async () => {
   const w = world();
   const map = await trip(w);

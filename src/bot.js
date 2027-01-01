@@ -120,7 +120,20 @@ export async function pollUpdates(state, env, now, fetchImpl) {
       console.log(`bot: answer failed (${err.message})`);
     }
   }
+  await tellRefused(state, env, now, fetchImpl);
   return true;
+}
+
+// The owner believes that the plan is on. A day of tries is enough.
+async function tellRefused(state, env, now, fetchImpl) {
+  if (!state.refusedAt) return;
+  const lang = langOf(env, state);
+  try {
+    if (now - state.refusedAt < 24 * 60 * 60_000) await reply(env, Number(ownerId(env, state)), t(lang, "planNotSent"), lang, fetchImpl);
+    delete state.refusedAt;
+  } catch (err) {
+    console.log(`plan: the owner does not know yet that it is refused (${err.message})`);
+  }
 }
 
 async function handle(state, env, now, msg, fetchImpl) {
@@ -202,8 +215,11 @@ async function handle(state, env, now, msg, fetchImpl) {
       await toGroup(state, env, formatPlanSet(plan, tz, lang), { silent: false, now, kind: "trip" }, fetchImpl);
     } catch (err) {
       console.log(`plan: not sent to the group (${err.message})`);
-      return answer(t(lang, "planNotSent"));
+      // Telegram may refuse this answer too: it is sent until it goes out.
+      state.refusedAt = now;
+      return;
     }
+    delete state.refusedAt;
     state.plan = plan;
     console.log("plan: set");
     return answer(`${t(lang, "accepted")}\n\n${formatStatus(plan, state.contact, now, tz, lang)}`);

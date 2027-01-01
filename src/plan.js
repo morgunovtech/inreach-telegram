@@ -253,6 +253,9 @@ export function graceMs(env) {
   return (Number.isFinite(n) && n >= 0 ? n : 30) * MINUTE;
 }
 
+// What the group was told of the last place: see watchPlace in src/track.js.
+export const placeOf = ({ contact: c }) => ({ lat: c?.lat ?? null, lon: c?.lon ?? null });
+
 // One step of the watch; gives the messages to post to the group, one by one:
 // with each of them the plan already knows of that one and not of the next.
 export function* planSteps(state, env, now) {
@@ -277,11 +280,13 @@ export function* planSteps(state, env, now) {
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
-    state.place = { lat: contact?.lat ?? null, lon: contact?.lon ?? null };
+    state.place = placeOf(state);
     yield { text: formatSilence(plan, contact, due, tz, lang, env), silent: false, alarm: "plan", log: "plan: silence alert" };
   }
   if (!plan.deadlineAlerted && now > plan.deadline + graceMs(env)) {
     plan.deadlineAlerted = true;
+    plan.deadlineAt = now;
+    state.place = placeOf(state);
     yield { text: formatDeadline(plan, contact, tz, lang, env), silent: false, alarm: "deadline", log: "plan: deadline alert" };
   }
   // A plan nobody closed ends a week after its deadline, quietly.

@@ -225,6 +225,81 @@ test("Telegram refuses the plan for the group: the plan is not armed, and the ow
   assert.match(logs.join("\n"), /plan: not sent to the group/);
 });
 
+test("Telegram takes nothing at all: the owner hears later that the plan was not accepted, once", async () => {
+  const w = setup();
+  w.says(PLAN_TEXT);
+  w.wrap = async () => new Response(JSON.stringify({ ok: false, description: "Bad Gateway" }), { status: 502 });
+  await w.run(T0 + MIN);
+  await w.run(T0 + 2 * MIN);
+  w.wrap = undefined;
+  await w.run(T0 + 3 * MIN);
+  await w.run(T0 + 4 * MIN);
+  assert.deepEqual(w.owner().map((m) => m.text), [t("ru", "planNotSent")]);
+});
+
+test("a plan sent again and accepted: nobody hears of the one before", async () => {
+  const w = setup();
+  w.says(PLAN_TEXT);
+  w.wrap = async () => new Response(JSON.stringify({ ok: false, description: "Bad Gateway" }), { status: 502 });
+  await w.run(T0 + MIN);
+  w.wrap = undefined;
+  w.says(PLAN_TEXT, 2);
+  await w.run(T0 + 2 * MIN);
+  await w.run(T0 + 3 * MIN);
+  assert.equal(w.state().plan.route, "Чимган");
+  assert.ok(!w.owner().some((m) => m.text === t("ru", "planNotSent")));
+});
+
+test("not back in time: a late point sent before that alert is passed on, a new one only moves the map", async () => {
+  const w = setup({ ...ON, plan: plan({ every: null, deadline: T0 + 2 * HOUR }) });
+  const alert = T0 + 2 * HOUR + 35 * MIN;
+  w.feed = [point("1", T0)];
+  await w.run(T0);
+  await w.run(alert);
+  assert.equal(w.group().length, 1);
+  w.feed.push(point("2", T0 + HOUR, { lat: "41.6", lon: "69.3" }));
+  await w.run(alert + 5 * MIN);
+  await w.run(alert + 10 * MIN);
+  assert.equal(w.group().length, 2);
+  assert.match(w.group()[1].text, /41\.60000, 69\.30000/);
+  assert.doesNotMatch(w.group()[1].text, /сигнала по-прежнему нет/);
+  w.feed.push(point("3", alert + 12 * MIN, { lat: "41.7", lon: "69.4" }));
+  await w.run(alert + 15 * MIN);
+  assert.equal(w.group().length, 2);
+});
+
+test("an empty feed at the end of the month does not wipe that month's points", async () => {
+  const w = setup(ON);
+  const jan = Date.UTC(2027, 0, 1);
+  w.feed = [point("1", jan - 2 * HOUR), point("2", jan - HOUR)];
+  await w.run(jan - 5 * MIN);
+  w.feed = [];
+  await w.run(jan + 5 * MIN);
+  assert.equal(w.state().month, "2027-01");
+  assert.match(logs.join("\n"), /2026-12 closed: track 2,/);
+});
+
+test("a run that hung so long that another took over saves nothing over it", async (c) => {
+  const w = setup(ON);
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const { impl } = w;
+  w.impl = async (url, init) => {
+    if (url.startsWith("https://share.garmin.com/")) await gate;
+    return impl(url, init);
+  };
+  const real = Date.now();
+  const slow = w.run(T0);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  c.mock.method(Date, "now", () => real + 6 * MIN);
+  w.impl = impl;
+  w.says(PLAN_TEXT);
+  await w.run(T0 + 6 * MIN);
+  release();
+  await assert.rejects(slow, /took over/);
+  assert.equal(w.state().plan?.route, "Чимган");
+});
+
 test("the second of two alerts fails: the first one is not said again", async () => {
   const w = setup({ plan: plan({ deadline: T0 + 2 * HOUR }) });
   const now = T0 + 3 * HOUR + MIN;

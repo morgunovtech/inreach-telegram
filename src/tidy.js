@@ -110,7 +110,7 @@ function goesOn({ tracking: s, tidy }) {
 // A state saved before 1.6.0: the estimate was pinned in the group. Its message
 // becomes the post that stays: an edit has no time limit, a deletion does.
 function takeOldPost(state, now) {
-  state.tidy.post = { id: state.pinned.messageId, text: state.pinned.text, pinned: !state.pinned.unpinned };
+  state.tidy.post = { id: state.pinned.messageId, time: 0, text: state.pinned.text, pinned: !state.pinned.unpinned };
   delete state.pinned;
   // As old as this run, `tracking` was made by it: that version had none.
   if (state.tracking.time < now) state.tidy.old = true;
@@ -323,11 +323,13 @@ async function keepPost(state, env, now, fetchImpl) {
   if (!(await writePost(state, env, now, fetchImpl))) return;
   await pinPost(state, env, fetchImpl);
   // In a trip the map is enough. An unpin alone is not: on 2026-12-31 Telegram
-  // took one, and the post stayed pinned. One too old to delete stays as it is.
-  const age = now - (s.post?.time ?? s.cleanedAt ?? 0);
-  if (!s.post || s.post.pinned || !state.live || !state.livePins?.length || s.rest || age >= LAST_CALL) return;
-  queueDelete(state, [s.post.id]);
-  delete s.post;
+  // took one, and the post stayed pinned. One too old to delete stays as it is;
+  // one without a time is from before 1.7.2, and only Telegram can tell.
+  if (!s.post || s.post.pinned || !state.live || !state.livePins?.length || s.rest) return;
+  if (now - (s.post.time ?? now) >= LAST_CALL) return;
+  const failed = await tryCall(env, "deleteMessage", { message_id: s.post.id }, "post: delete", fetchImpl);
+  if (!failed) delete s.post;
+  else if (failed.status === 400) s.post.time = 0;
 }
 
 // True: the group has the post as it should read, or needs none now.
