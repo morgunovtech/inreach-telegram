@@ -117,6 +117,14 @@ const ru = {
   noPlace: "Последнего места нет.",
   lastPlace: (when, coords) => `Последнее место${when ? ` (${when})` : ""}: ${coords}`,
 
+  // The button under an alarm, and the reminder while nobody has pressed it.
+  btnSeen: "👁 Вижу",
+  alarmSeen: (every) => `Кто взялся звонить, нажмите «👁 Вижу»: здесь появится имя. Пока никто не нажал, буду напоминать каждые ${every}.`,
+  alarmAgain: "🔔 <b>На тревогу никто не ответил.</b>\nОткройте сообщение с 🔴 и сделайте, что в нём написано. Кто взялся, нажмите «👁 Вижу», и я перестану напоминать.",
+  seenBy: (name) => `👁 Тревогу видит: ${name}`,
+  seenPlain: "👁 Тревогу уже видят",
+  seenToast: "Принято. Больше не напоминаю.",
+
   // Whom to call, and the words for the rescuers.
   rescueDo: (phone) => `Если ответа нет и никто не знает, что всё в порядке, звоните <b>${phone}</b> и прочитайте:`,
   rescueSilent: (since, place) => `Человек со спутниковым маяком Garmin inReach не выходит на связь с ${since}. ${place}`,
@@ -270,6 +278,13 @@ const en = {
   contactBack: (name, when, silence) => `✅ <b>${name} is in touch again</b> — ${when}, after ${silence} of silence.`,
   noPlace: "No last position.",
   lastPlace: (when, coords) => `Last position${when ? ` (${when})` : ""}: ${coords}`,
+
+  btnSeen: "👁 I see it",
+  alarmSeen: (every) => `Whoever takes the call, press “👁 I see it”: your name will show here. Until somebody does, I will remind you every ${every}.`,
+  alarmAgain: "🔔 <b>Nobody has answered the alarm.</b>\nOpen the message with 🔴 and do what it says. Whoever takes it, press “👁 I see it” and I will stop reminding.",
+  seenBy: (name) => `👁 Seen by ${name}`,
+  seenPlain: "👁 Already seen",
+  seenToast: "Got it. No more reminders.",
 
   rescueDo: (phone) => `If there is no answer and nobody knows that all is well, call <b>${phone}</b> and read this out:`,
   rescueSilent: (since, place) => `A person with a Garmin inReach satellite beacon has not been in contact since ${since}. ${place}`,

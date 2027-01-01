@@ -141,5 +141,5 @@ export function watchSos(state, env) {
         t(lang, "sosNote"),
       ]
     : [over, t(lang, "sosEndDo")];
-  return [{ text: lines.join("\n"), silent: false, log: `sos: ${now === "sos" ? "alert" : now}` }];
+  return [{ text: lines.join("\n"), silent: false, alarm: whole ? "sos" : undefined, log: `sos: ${now === "sos" ? "alert" : now}` }];
 }

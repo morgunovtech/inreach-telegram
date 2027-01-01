@@ -273,13 +273,13 @@ export function watchPlan(state, env, now) {
   }
   const due = dueAt(plan, contact);
   if (!plan.alerted && due !== null && now > due + graceMs(env)) {
-    out.push({ text: formatSilence(plan, contact, due, tz, lang, env), silent: false, log: "plan: silence alert" });
+    out.push({ text: formatSilence(plan, contact, due, tz, lang, env), silent: false, alarm: "plan", log: "plan: silence alert" });
     plan.alerted = true;
     plan.alertedAt = now;
     plan.silentSince = contact?.time > plan.start ? contact.time : plan.start;
   }
   if (!plan.deadlineAlerted && now > plan.deadline + graceMs(env)) {
-    out.push({ text: formatDeadline(plan, contact, tz, lang, env), silent: false, log: "plan: deadline alert" });
+    out.push({ text: formatDeadline(plan, contact, tz, lang, env), silent: false, alarm: "deadline", log: "plan: deadline alert" });
     plan.deadlineAlerted = true;
   }
   // A plan nobody closed ends a week after its deadline, quietly.

@@ -5,13 +5,14 @@
 //
 // Rules from ~/BOT_PRINCIPLES.md: the owner is the first /start (or
 // TELEGRAM_OWNER_ID); nobody else gets an answer; in the group the bot shows
-// no keyboard and answers nothing; three buttons under the input field, no
+// no keyboard and answers nothing but the button of an alarm (src/alarm.js); three buttons under the input field, no
 // published command list; owner text outside a step gets an answer.
 //
 // It speaks the chat's language (src/i18n.js): the first /start takes the
 // owner's Telegram language unless BOT_LANG is set, /lang switches. Buttons
 // and plans are understood in either language.
 
+import { endAlarms, readPresses } from "./alarm.js";
 import { LANGS, fromTelegram, langOf, t, validLang } from "./i18n.js";
 import { PLAN_START, formatDuration, formatPlanSet, formatStatus, parsePlan } from "./plan.js";
 import { call, esc } from "./telegram.js";
@@ -79,20 +80,23 @@ const is = (text, key, ...commands) =>
 // the current language).
 const LANG_COMMAND = /^\/lang(?:uage)?(?:@\S+)?(?:\s+(\S+))?$/i;
 
+// False: Telegram gave no updates.
 export async function pollUpdates(state, env, now, fetchImpl) {
   let updates;
   try {
     updates = await call(
       env,
       "getUpdates",
-      { offset: state.offset || 0, timeout: 0, allowed_updates: ["message"] },
+      { offset: state.offset || 0, timeout: 0, allowed_updates: ["message", "callback_query"] },
       fetchImpl,
     );
   } catch (err) {
     console.log(`bot: getUpdates failed (${err.message})`);
-    return;
+    return false;
   }
-  for (const u of Array.isArray(updates) ? updates : []) {
+  if (!Array.isArray(updates)) updates = [];
+  await readPresses(state, env, now, updates.map((u) => u.callback_query).filter(Boolean), fetchImpl);
+  for (const u of updates) {
     state.offset = u.update_id + 1;
     const msg = u.message;
     if (msg?.pinned_message) await dropPinLine(msg, env, fetchImpl);
@@ -115,6 +119,7 @@ export async function pollUpdates(state, env, now, fetchImpl) {
       console.log(`bot: answer failed (${err.message})`);
     }
   }
+  return true;
 }
 
 async function handle(state, env, now, msg, fetchImpl) {
@@ -153,6 +158,7 @@ async function handle(state, env, now, msg, fetchImpl) {
       return state.feedDownSince ? t(lang, "backFeedDown") : t(lang, "backClean", BACK_DELAY_MIN);
     };
     if (state.tidy?.back && !state.plan && !alarmed) {
+      endAlarms(state);
       // Said again after an SOS that came later: it settles that one too.
       if (sosHolds(state, now)) {
         state.tidy.back.time = now;
@@ -162,6 +168,7 @@ async function handle(state, env, now, msg, fetchImpl) {
     }
     if (!state.plan && !alarmed && !hasTrip(state)) {
       disarm(state, now);
+      endAlarms(state);
       return answer(t(lang, "noPlanToClose"));
     }
     // Back home with the track still on, or the device switched off without
@@ -176,6 +183,7 @@ async function handle(state, env, now, msg, fetchImpl) {
     const armed = Boolean(state.tracking?.on);
     state.plan = null;
     disarm(state, now);
+    endAlarms(state);
     // The rest is src/tidy.js.
     state.tidy = { ...state.tidy, back: { time: now, name } };
     console.log("back: closed by the owner");

@@ -4,7 +4,7 @@ Please report vulnerabilities privately: on GitHub open **Security → Report a 
 
 ## What the Worker holds and how it treats it
 
-- **Secrets.** The bot token, the group's id and the MapShare access code and the owner's name are Worker secrets (`npx wrangler secret put`), never in the repository; locally the token lives in `.dev.vars`, which is gitignored. CI scans every PR for secrets with gitleaks.
+- **Secrets.** The bot token, the group's id, the MapShare access code, the owner's name and the watchdog's address are Worker secrets (`npx wrangler secret put`), never in the repository; locally the token lives in `.dev.vars`, which is gitignored. CI scans every PR for secrets with gitleaks.
 - **Who may post.** Only mail whose header From is `no.reply.inreach@garmin.com` and whose first `Authentication-Results` header — the one Cloudflare adds — shows DMARC or DKIM passing for garmin.com. Anything else gets a permanent SMTP reject.
 - **Whose device.** Garmin's signature proves that the mail came from an inReach, not from yours: every inReach user's mail passes it. Two things narrow it down.
   - **The address is the lock.** Use a hard-to-guess one (README, «Setup», step 6), give it only to your Garmin contact and never publish it. If it became known, replace it in this order, so that no message is lost: add a routing rule for a new address; change the Garmin contact's e-mail to it; sync the device; send a check-in and see it arrive in the group; only then delete the old rule. Until the old rule is gone, the old address still works.

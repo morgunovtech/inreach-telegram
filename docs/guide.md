@@ -16,13 +16,14 @@ The map in the pinned message shows the last place of the inReach device. It upd
 
 ## A message with 🔴
 
-1. Open it and do what it says.
-2. If you have to call the rescuers, it has the number and a text with the position to read out.
-3. Agree in advance which of you calls.
+1. Press «👁 I see it» under it if you are the one who takes it: the others will see your name, and the bot will stop reminding. Your name appears within a minute.
+2. Open it and do what it says.
+3. If you have to call the rescuers, it has the number and a text with the position to read out.
+4. Agree in advance which of you calls.
 
 ## What not to do
 
-- **Do not mute the group.** An alarm comes once.
+- **Do not mute the group.** Until somebody presses the button, the bot reminds of an alarm every 15 minutes, at night too. A muted group does not hear it.
 - **Do not write in the group what must reach the device.** It does not see the group. Answer with the link under a message from the device.
 
 ## After the trip

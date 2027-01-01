@@ -123,7 +123,7 @@ function setup({ plan, contact, feed = [], tg = {} } = {}) {
       (c) =>
         c.method === "sendMessage" &&
         c.payload.chat_id === ENV.TELEGRAM_CHAT_ID &&
-        !/оценка расходов/.test(c.payload.text),
+        !/(?:^🔔)|оценка расходов/.test(c.payload.text),
     );
   w.state = () => JSON.parse(kv.store.get(STATE_KEY));
   return w;
