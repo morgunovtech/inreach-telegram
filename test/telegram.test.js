@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { defang, deliver, esc, formatMessage, formatTime } from "../src/telegram.js";
+import { defang, deliver, esc, formatMessage, formatTime, sendFile } from "../src/telegram.js";
 import { ENV, fakeTelegram } from "./fixtures.js";
 
 const PARSED = {
@@ -133,4 +133,30 @@ test("defang leaves numbers, coordinates and sentences alone", () => {
 test("a bare host in the text is not clickable in the message", () => {
   const html = formatMessage({ ...PARSED, message: "see evil.com/x" }, WHEN);
   assert.match(html, /<blockquote>see evil\[\.\]com\/x<\/blockquote>/);
+});
+
+test("a file goes out as a document with its name, its text and a caption", async () => {
+  const tg = fakeTelegram();
+  const file = { chatId: 111, name: "inreach.gpx", type: "application/gpx+xml", text: "<gpx>é</gpx>", caption: "<b>Trip</b>" };
+  const sent = await sendFile(ENV, file, tg.impl);
+  assert.equal(sent.message_id, 100);
+  const [c] = tg.calls;
+  assert.equal(c.method, "sendDocument");
+  assert.equal(c.payload.chat_id, "111");
+  assert.equal(c.payload.caption, "<b>Trip</b>");
+  assert.equal(c.payload.parse_mode, "HTML");
+  assert.deepEqual(c.payload.document, { name: "inreach.gpx", type: "application/gpx+xml", text: "<gpx>é</gpx>" });
+});
+
+test("a refused file is an error with Telegram's status and without the token", async () => {
+  for (const status of [400, 429, 500]) {
+    const tg = fakeTelegram({ sendDocument: { status, body: { ok: false, description: "no" } } });
+    const file = { chatId: 111, name: "a.gpx", type: "application/gpx+xml", text: "x", caption: "" };
+    await assert.rejects(sendFile(ENV, file, tg.impl), (err) => {
+      assert.equal(err.status, status);
+      assert.equal(err.description, "no");
+      assert.ok(!err.message.includes(ENV.TELEGRAM_BOT_TOKEN));
+      return true;
+    });
+  }
 });

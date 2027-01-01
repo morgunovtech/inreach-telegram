@@ -67,6 +67,16 @@ export function emailMessage(raw) {
   };
 }
 
+// What the Worker sent: JSON, or a form with a file in it ({ name, type, text }).
+async function bodyOf(init) {
+  if (!(init?.body instanceof FormData)) return init?.body ? JSON.parse(init.body) : {};
+  const out = {};
+  for (const [key, value] of init.body) {
+    out[key] = typeof value === "string" ? value : { name: value.name, type: value.type, text: await value.text() };
+  }
+  return out;
+}
+
 // A fetch that records Telegram calls and answers with the given responses
 // (by method name), ok by default.
 export function fakeTelegram(responses = {}) {
@@ -74,7 +84,7 @@ export function fakeTelegram(responses = {}) {
   let nextId = 100;
   const impl = async (url, init) => {
     const method = url.split("/").pop();
-    const payload = JSON.parse(init.body);
+    const payload = await bodyOf(init);
     const entry = { url, method, payload };
     calls.push(entry);
     const queue = responses[method];
@@ -166,7 +176,7 @@ export function besideTidy(impl, { estimate = false } = {}) {
   const FIRST = 900_000;
   let id = FIRST;
   return async (url, init) => {
-    const body = init?.body ? JSON.parse(init.body) : {};
+    const body = await bodyOf(init);
     const ok = (result) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
     if (/\/(sendMessage|editMessageText)$/.test(url)) {
       if (/похода нет|Поход идёт|No trip now|A trip is on|<b>SOS с inReach\.<|<b>SOS from the inReach\.</.test(body.text)) return ok({ message_id: id++ });

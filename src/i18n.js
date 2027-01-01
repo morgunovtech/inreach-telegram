@@ -192,6 +192,12 @@ const ru = {
   groupBackPlain: (name) => `✅ <b>${name} вернулся.</b>`,
   groupBackTrack: (name) => `✅ <b>${name} на связи.</b> Тревога по треку снята.`,
 
+  // The rough track after a trip, for the owner (src/route.js).
+  routeTitle: (when) => `Поход ${when}`,
+  routeDraft: (n) => `Черновик по ${n} ${n % 10 === 1 && n % 100 !== 11 ? "точке" : "точкам"} со спутника.`,
+  routeNoDraft: "Черновика не будет: со спутника пришло слишком мало точек.",
+  routeDetailed: "Подключите прибор к Mac, и пришлю подробный маршрут.",
+
   // The pinned spending estimate.
   estimateTitle: (month) => `${month} · оценка расходов inReach`,
   trackPoints: (n, price, sum) => `Точки трека: ${n} × ${price} = ${sum}`,
@@ -353,6 +359,11 @@ const en = {
   trackClosedToOwner: "Alarm cleared; the group knows.",
   groupBackPlain: (name) => `✅ <b>${name} is back.</b>`,
   groupBackTrack: (name) => `✅ <b>${name} is in touch.</b> The track alarm is cleared.`,
+
+  routeTitle: (when) => `Trip ${when}`,
+  routeDraft: (n) => `A rough track from ${n} satellite points.`,
+  routeNoDraft: "No rough track: too few points came by satellite.",
+  routeDetailed: "Connect the device to the Mac, and I will send the detailed one.",
 
   estimateTitle: (month) => `${month} · inReach spending estimate`,
   trackPoints: (n, price, sum) => `Track points: ${n} × ${price} = ${sum}`,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 — 2027-01-03
+
+The track of a trip comes to you by itself.
+
+- A quarter of an hour after tracking is turned off (or «✅ I'm back» is pressed) the owner gets, in the private chat, a GPX file of the points that went by satellite. It is a rough line: the detailed recording stays on the device. The group gets nothing.
+- New optional setting `DETAILED_BY_USB`: with «1» the message reminds you to connect the device to the Mac, where [inreach-usb](https://github.com/morgunovtech/inreach-usb) 0.3.0 can send the detailed track to the same chat.
+- After the update the bot may send the track of a trip that ended in the last two days.
+
 ## 1.7.2 — 2027-01-02
 
 The small mistakes found by playing whole trips, all at once.

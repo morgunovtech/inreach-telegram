@@ -50,6 +50,15 @@ export function formatTime(date, timeZone, lang = "ru") {
   }
 }
 
+// A part of a date in the chat's time zone; UTC when TIME_ZONE is not a zone.
+export function inZone(ms, opts, timeZone, locale) {
+  try {
+    return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(ms);
+  } catch {
+    return new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" }).format(ms);
+  }
+}
+
 export function mapLinks(lat, lon, lang = "ru") {
   const ll = `${lat},${lon}`;
   return [
@@ -90,10 +99,24 @@ export function formatMessage(parsed, { date, timeZone, lang = "ru", live = fals
 }
 
 export async function call(env, method, payload, fetchImpl = fetch) {
+  const headers = { "Content-Type": "application/json" };
+  return post(env, method, { headers, body: JSON.stringify(payload) }, fetchImpl);
+}
+
+// A small text file as a document, with a caption in HTML.
+export async function sendFile(env, { chatId, name, type, text, caption }, fetchImpl = fetch) {
+  const body = new FormData();
+  body.set("chat_id", String(chatId));
+  body.set("caption", caption);
+  body.set("parse_mode", "HTML");
+  body.set("document", new File([text], name, { type }));
+  return post(env, "sendDocument", { body }, fetchImpl);
+}
+
+async function post(env, method, init, fetchImpl) {
   const res = await fetchImpl(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    ...init,
     signal: AbortSignal.timeout(PATIENCE),
   });
   let data = {};

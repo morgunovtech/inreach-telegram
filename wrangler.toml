@@ -19,7 +19,7 @@ workers_dev = false
 crons = ["* * * * *"]
 
 # Key «state»: the newest point's time, message ids, the month's event ids by
-# kind, the trip plan, whether tracking is on, the last SOS's times, the last
+# kind, the trip plan, whether tracking is on and since when, the last SOS's times, the last
 # contact and position, the pinned post's text, the alarms nobody answered. Key «heard»: the time and
 # position of the last mail. Keys «sent:<id>»: a device message's time and ids in
 # the group, for 48 hours. Nothing else of the feed or the messages.
@@ -70,6 +70,10 @@ PLAN_PRICE = "14.99"
 INCLUDED_MESSAGES = "50"
 EXTRA_MESSAGE_PRICE = "0.50"
 TRACK_POINT_PRICE = "0.10"
+# Optional. «1»: with the rough track after a trip, remind the owner to connect
+# the device to the Mac for the detailed one. Only for those who use
+# github.com/morgunovtech/inreach-usb; leave it out otherwise.
+DETAILED_BY_USB = "1"
 
 # Secrets, set with `npx wrangler secret put <NAME>`, never in this file:
 #   TELEGRAM_BOT_TOKEN — the bot's token from @BotFather

@@ -15,6 +15,7 @@ import { langOf, t } from "./i18n.js";
 import { reportAlive } from "./heartbeat.js";
 import { STATE_KEY, loadState, withState } from "./memory.js";
 import { formatDuration, planSteps } from "./plan.js";
+import { sendRoute } from "./route.js";
 import { noteSos, watchSos } from "./sos.js";
 import { call } from "./telegram.js";
 import { RENEW_AFTER, guideButtons, noteSent, queueDelete, tidyUp } from "./tidy.js";
@@ -72,6 +73,7 @@ async function step(state, env, now, fetchImpl) {
   // Before the estimate: a state saved before 1.6.0 is moved over there.
   await tidyUp(state, env, now, feedDue, fetchImpl);
   if (feedDue) await updateEstimate(state, env, fetchImpl);
+  if (events) await sendRoute(state, events, env, now, fetchImpl);
   return feedDue && healthy;
 }
 

@@ -30,6 +30,16 @@ export function captureLogs() {
   return logs;
 }
 
+// `w.dated`: the feed answers as Garmin's does, with the events between d1 and d2.
+function between(feed, q) {
+  const ms = (key, otherwise) => (q.has(key) ? Date.parse(q.get(key)) : otherwise);
+  const [from, to] = [ms("d1", 0), ms("d2", Infinity)];
+  return feed.filter((p) => {
+    const time = Date.parse(/<when>([^<]+)/.exec(p)[1]);
+    return time >= from && time <= to;
+  });
+}
+
 // The cron after the update, with a feed, Telegram and the owner's inbox.
 // `all`: the resting post, the estimate and the clean-up are recorded with the
 // other calls (never in `group` and `owner`). `w.wrap` stands before Telegram.
@@ -45,6 +55,7 @@ export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {
       w.feedCalls.push(url);
       if (typeof w.feed === "number") return new Response("", { status: w.feed });
       if (typeof w.feed === "string") return new Response(w.feed, { status: 200 });
+      if (w.dated) return new Response(kml(between(w.feed, new URL(url).searchParams)), { status: 200 });
       return new Response(kml(w.feed), { status: 200 });
     }
     if (url.endsWith("/getUpdates")) {

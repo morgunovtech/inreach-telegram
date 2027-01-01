@@ -30,7 +30,7 @@ owner's private chat with the bot ─getUpdates─▶  │  KV «state»: newest
 
 The device's firmware is not modified. SOS, tracking and the Garmin subscription stay as they were. The Worker only reads the mail Garmin already sends to any e-mail recipient, and the MapShare feed Garmin documents for polling («About inReach KML Feeds» on support.garmin.com).
 
-Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the clean-up](#the-clean-up) · [the spending estimate](#the-spending-estimate) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the reminders](#the-reminders) · [the watchdog](#the-watchdog) · [a bad hour](#when-kv-or-garmin-has-a-bad-hour) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
+Contents: [the mail](#the-mail) · [a MapShare invitation](#a-mapshare-invitation) · [the live location](#the-live-location) · [the clean-up](#the-clean-up) · [the spending estimate](#the-spending-estimate) · [the rough track](#the-rough-track) · [an SOS in the feed](#an-sos-in-the-feed) · [the track's alarm](#the-tracks-alarm) · [the silence watch](#the-silence-watch) · [the reminders](#the-reminders) · [the watchdog](#the-watchdog) · [a bad hour](#when-kv-or-garmin-has-a-bad-hour) · [the language](#the-language) · [what it does not do, and why](#what-it-does-not-do-and-why)
 
 ## The mail
 
@@ -100,6 +100,16 @@ The prices live in `wrangler.toml` `[vars]` and are the ones of the author's Ess
 - a reply to a MapShare «Locate» is counted as a track point (keep that option off for viewers);
 - each run reads the last 48 hours, and once a day the whole month is read again and replaces the count;
 - if the feed stops answering, the estimate says since when.
+
+## The rough track
+
+After a trip the owner gets, in the private chat, a GPX file of the points that went by satellite. The group gets nothing: a track shows where the trip started and ended, which may be the owner's door.
+
+- **When.** 15 minutes after the last «Tracking turned off», so that late points arrive. Tracking turned on again within that time goes on with the same trip; later, it starts a new one. «✅ I'm back» with the track still on ends the trip too, and so does a week of silence, at the last point. A new «Tracking turned on» with no stop before it (the battery died) closes the old trip at its last point.
+- **What is kept.** Times only: when the trip began, its newest point, when the last trip ended. The points are read from the feed when the file is made, for a trip over 47 hours with a request of its own.
+- **What is in the file.** The points with a GPS fix, in the order of time, without heights. With one point or none there is no file, and the owner is told so.
+- **When it fails.** Telegram or Garmin is down: the next reading of the feed tries again, for a day. Telegram refuses the file (400 or 403): no second try. An alarm never waits for it: the track goes last. An answer lost on the way from Telegram can bring the same file twice.
+- **Why it is rough.** The feed has only what was paid for and sent, one point in 2 hours with the author's settings. The device records the path in detail, but Garmin gives that recording away only by cable, or by hand from the Garmin Explore app. [inreach-usb](https://github.com/morgunovtech/inreach-usb) takes it off by cable and can send it to the same chat. `DETAILED_BY_USB = "1"` adds a line about it to the message; leave it out if you do not use that tool.
 
 ## An SOS in the feed
 
