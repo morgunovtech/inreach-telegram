@@ -196,6 +196,19 @@ test("tries for an end that was undone do not count against the real one", async
   assert.equal(times(files(w)[1]).at(-1), T0 + 30 * HOUR);
 });
 
+test("the start of a trip is kept while its track cannot be sent", async () => {
+  const down = { status: 502, body: { ok: false, description: "Bad Gateway" } };
+  const w = setup({ tg: { sendDocument: [down] } });
+  w.dated = true;
+  // The feed was down for a day and a half, and the next trip is already on.
+  w.feed = [...day(), on("20", T0 + 30 * HOUR), point("21", T0 + 32 * HOUR)];
+  await w.run(T0 + 40 * HOUR);
+  w.feed.push(point("22", T0 + 50 * HOUR));
+  await w.run(T0 + 51 * HOUR);
+  assert.equal(files(w).length, 2);
+  assert.equal(times(files(w)[1])[0], T0);
+});
+
 test("Telegram refuses the file: no second try", async () => {
   const w = setup({ tg: { sendDocument: { status: 403, body: { ok: false, description: "Forbidden" } } } });
   w.feed = day();

@@ -39,7 +39,10 @@ function finished(state, events, now) {
     }
     // Start pressed with no stop before it: the battery died, say.
     if (from !== null && end === null && isToggle(e.event)) end = last;
-    if (end !== null && e.time - end > SETTLE) return { from, end };
+    if (end !== null && e.time - end > SETTLE) {
+      r.from = from; // a later reading may not reach back to it
+      return { from, end };
+    }
     end = null;
     from = Math.min(from ?? e.time, e.time);
     last = e.time;
