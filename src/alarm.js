@@ -8,11 +8,11 @@
 // within a minute, too late for Telegram's own confirmation of a press.
 //
 // state.ring, while an alarm's button is open:
-//   alarms — { id, key }: the message, and which alarm it is (isOpen below);
+//   alarms — { id, key, at }: the message, which alarm it is (isOpen below) and
+//            when it went out;
 //            `seen`: when it was pressed, if Telegram did not take the name yet;
 //            `over`: the alarm has ended, the button is still to be removed
-//   since  — when the newest alarm went out
-//   at     — when it or the last reminder did
+//   at     — when the newest alarm or the last reminder went out
 //   last   — the reminder's id
 // The name of whoever pressed is in the group only: never here or in a log.
 
@@ -75,7 +75,7 @@ export async function postAlarm(state, env, m, now, kind, fetchImpl) {
     try {
       const id = await post(state, env, now, kind, { text, reply_markup: seenButton(lang) }, fetchImpl);
       const { alarms = [], last } = state.ring || {};
-      state.ring = { alarms: [...alarms, { id, key: m.alarm }], since: now, at: now, last };
+      state.ring = { alarms: [...alarms, { id, key: m.alarm, at: now }], at: now, last };
       return;
     } catch (err) {
       // The button must never cost the group its alarm.
@@ -107,7 +107,9 @@ export async function readPresses(state, env, now, presses, fetchImpl) {
     a.seen = now;
     // By whole characters: half an emoji is no text for Telegram.
     const name = [...String(q.from?.first_name || "").trim()].slice(0, 32).join("");
-    if (await setButton(env, a.id, label(name ? t(lang, "seenBy", name) : t(lang, "seenPlain")), fetchImpl)) forget(state, a);
+    const text = name ? t(lang, "seenBy", name) : t(lang, "seenPlain");
+    // Refused, perhaps for the name itself: remind() says it without the name.
+    if ((await setButton(env, a.id, label(text), fetchImpl)) === "set") forget(state, a);
   }
 }
 
@@ -129,10 +131,9 @@ export async function remind(state, env, now, fetchImpl) {
     if (await setButton(env, a.id, markup, fetchImpl)) forget(state, a);
   }
   const ring = state.ring;
-  const waiting = ring.alarms.filter((a) => !a.seen && !a.over);
+  const waiting = ring.alarms.filter((a) => !a.seen && !a.over && now - a.at < GIVE_UP);
   const every = repeatMs(env);
-  const tired = !every || now - ring.since >= GIVE_UP;
-  if (!waiting.length || tired) {
+  if (!waiting.length || !every) {
     // Not left behind: it would soon be too old for Telegram to delete.
     if (ring.last) deleteSent(state, [ring.last]);
     delete ring.last;
@@ -168,8 +169,8 @@ function forget(state, alarm) {
   state.ring.alarms = state.ring.alarms.filter((a) => a !== alarm);
 }
 
-// False: Telegram did not answer. A 400 is final: the message is gone, or the
-// button is as it should be.
+// «set»; «refused»: a 400, the message is gone, or the button is as it should
+// be; undefined: Telegram did not answer.
 async function setButton(env, id, markup, fetchImpl) {
   try {
     await call(
@@ -178,9 +179,9 @@ async function setButton(env, id, markup, fetchImpl) {
       { chat_id: env.TELEGRAM_CHAT_ID, message_id: id, reply_markup: markup },
       fetchImpl,
     );
-    return true;
+    return "set";
   } catch (err) {
     console.log(`alarm: button failed (${err.message})`);
-    return err.status === 400;
+    return err.status === 400 ? "refused" : undefined;
   }
 }

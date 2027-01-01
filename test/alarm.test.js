@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { remind } from "../src/alarm.js";
 import { t } from "../src/i18n.js";
 import { ENV } from "./fixtures.js";
 import { HOUR, MIN, OWNER, T0, captureLogs, ev, off, point, setup } from "./world.js";
@@ -261,6 +262,37 @@ test("many presses while Telegram takes no edits: one try a run", async () => {
   for (let i = 0; i < 60; i++) presses(w, alarms(w)[0].id);
   await w.run(ALARM + 1 * MIN);
   assert.equal(tries, 1);
+});
+
+test("Telegram refuses the name itself: the button says that it was seen", async () => {
+  const w = await alarmed();
+  const [alarm] = alarms(w);
+  const real = w.telegram.impl;
+  w.wrap = (url, init) =>
+    url.endsWith("/editMessageReplyMarkup") && init.body.includes("Аня")
+      ? Promise.resolve(new Response('{"ok":false,"description":"BUTTON_TEXT_INVALID"}', { status: 400 }))
+      : real(url, init);
+  presses(w, alarm.id, { name: "Аня" });
+  await w.run(ALARM + 1 * MIN);
+  await w.run(ALARM + 2 * MIN);
+  assert.deepEqual(labels(markups(w).filter((p) => p.message_id === alarm.id).at(-1)), [t("ru", "seenPlain")]);
+  assert.equal(w.state().ring, undefined);
+});
+
+test("an alarm a day old is not brought back by a newer one that has ended", async () => {
+  const state = {
+    tracking: { alerted: "silence" },
+    plan: undefined,
+    ring: { alarms: [{ id: 10, key: "track", at: ALARM }, { id: 20, key: "deadline", at: ALARM + 25 * HOUR }], at: ALARM + 25 * HOUR },
+  };
+  const sent = [];
+  const impl = async (url, init) => {
+    sent.push([url.split("/").pop(), JSON.parse(init.body)]);
+    return Response.json({ ok: true, result: { message_id: 30 } });
+  };
+  assert.equal(await remind(state, ENV, ALARM + 26 * HOUR, impl), true);
+  assert.deepEqual(sent.map(([m]) => m), ["editMessageReplyMarkup"]);
+  assert.deepEqual(state.ring.alarms.map((a) => a.id), [10]);
 });
 
 test("the name could not be shown and nobody presses again: the button says that it was seen", async () => {

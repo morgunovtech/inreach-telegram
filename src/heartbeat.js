@@ -36,8 +36,9 @@ async function mayWrite(env, fetchImpl) {
   // The token begins with the bot's own id.
   const user_id = Number(env.TELEGRAM_BOT_TOKEN.split(":")[0]);
   const me = await call(env, "getChatMember", { chat_id, user_id }, fetchImpl);
-  if (me.status === "restricted") return me.can_send_messages !== false;
-  if (me.status === "member") {
+  if (me.status === "restricted" && me.can_send_messages === false) return false;
+  // What is forbidden to the whole group binds everybody but the admins.
+  if (me.status === "restricted" || me.status === "member") {
     const chat = await call(env, "getChat", { chat_id }, fetchImpl);
     return chat.permissions?.can_send_messages !== false;
   }

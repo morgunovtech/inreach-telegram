@@ -138,7 +138,7 @@ One notification at night is easily slept through. So every loud alarm (the trac
 
 ## The watchdog
 
-A broken bot looks like a quiet trip. With the secret `HEARTBEAT_URL` set, the Worker sends an empty GET to that address every 5 minutes, and the service behind it ([healthchecks.io](https://healthchecks.io), or a bot that takes heartbeats) writes to the owner when the requests stop. It is sent at the end of a run only if, in that run, Telegram gave the bot its updates, the group got every alarm and reminder there was to send, the bot may still write in the group, and the state was saved. A Worker that no longer runs, a revoked token, a bot removed or muted in the group and a used-up KV limit all look the same from there: silence.
+A broken bot looks like a quiet trip. With the secret `HEARTBEAT_URL` set, the Worker sends an empty GET to that address every 5 minutes, and the service behind it ([healthchecks.io](https://healthchecks.io), or a bot that takes heartbeats) writes to the owner when the requests stop. It is sent at the end of a run only if, in that run, Telegram gave the bot its updates, the group got every alarm and reminder there was to send, the bot may still write in the group, and the state was saved. A Worker that no longer runs, a revoked token, a bot removed or muted in the group and a state that could not be saved (KV's daily limit is used up; seen once there is something to save) all look the same from there: silence.
 
 It does not see two things: that Garmin's mail has stopped reaching the Worker, and that Garmin's feed does not answer. The second has [its own messages](#the-tracks-alarm). And it writes to the owner, who may be out of reach on a trip: the group does not learn of it.
 

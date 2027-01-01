@@ -66,7 +66,7 @@ export function setup({ tracking = { on: false, time: T0 - HOUR }, plan, env = {
   // The reminders of an alarm have their own tests (alarm.test.js).
   const texts = (chat) =>
     telegram.calls
-      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/^🔔|оценка расходов|похода нет|Поход идёт/.test(c.payload.text))
+      .filter((c) => c.method === "sendMessage" && c.payload.chat_id === chat && !/(?:^🔔)|оценка расходов|похода нет|Поход идёт/.test(c.payload.text))
       .map((c) => c.payload);
   w.group = () => texts(ENV.TELEGRAM_CHAT_ID);
   w.owner = () => texts(OWNER);

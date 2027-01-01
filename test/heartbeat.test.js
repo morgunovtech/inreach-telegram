@@ -67,6 +67,7 @@ test("the bot is in the group but may not write there: no report", async () => {
     [{}, { status: "restricted", can_send_messages: false }, 0],
     [{}, { status: "restricted", can_send_messages: true }, 1],
     [muted, { status: "member" }, 0],
+    [muted, { status: "restricted", can_send_messages: true }, 0],
     [muted, { status: "administrator" }, 1],
     [{}, { status: "member" }, 1],
   ]) {
